@@ -1,0 +1,1 @@
+# Celery/Arq background worker entrypoint

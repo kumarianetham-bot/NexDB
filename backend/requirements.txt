@@ -1,7 +1,35 @@
-fastapi
-uvicorn[standard]
-sqlalchemy
-passlib[bcrypt]
-python-jose[cryptography]
-pydantic[email]
-python-multipart
+# --- Core API Engine ---
+fastapi==0.111.0
+uvicorn[standard]==0.30.1
+pydantic==2.7.4
+pydantic-settings==2.3.4
+
+# --- OAuth & OpenID Connect (Google OSS) ---
+Authlib==1.3.1
+httpx==0.27.0
+
+# --- Rate Limiting & Protection ---
+slowapi==0.1.9
+
+# --- Database & Vector Infra (Squad A) ---
+SQLAlchemy==2.0.31
+asyncpg==0.29.0
+psycopg2-binary==2.9.9
+pgvector==0.3.1
+
+# --- Cloud Media Management (Settings Uploads) ---
+cloudinary==1.40.0
+
+# --- Cache, Messaging & Async Workers (Squad A & B Bridge) ---
+redis==5.0.7
+arq==0.26.1
+
+# --- AI Engine (Squad B Framework) ---
+openai==1.35.10
+
+# --- Security & Cryptography (Squad A) ---
+bcrypt==4.1.3
+PyJWT==2.8.0
+
+# --- Real-Time Layer ---
+websockets==12.0
