@@ -31,13 +31,14 @@ class UserRespond(UserBase):
     email: EmailStr
     avatar_url: str = Field("", description="Cloudinary media source locator")
     is_active: bool = Field(True)
-    created_at: datetime = Field(..., alias="created_at") # Fixes typo 'creat_at'
-    updated_at: datetime = Field(..., alias="updated_at") # Fixes typo 'update_at'
+    created_at: datetime = Field(..., alias="created_at")
+    updated_at: datetime = Field(..., alias="updated_at")
 
 
 class Token(BaseModel):
 
     access_token: str = Field(..., description="Cryptographic secure string block")
+    refresh_token: str = Field(..., description="Long-lived token for refreshing access tokens without re-login")
     token_type: str = Field("bearer", description="Standard token delivery protocol format")
 
 

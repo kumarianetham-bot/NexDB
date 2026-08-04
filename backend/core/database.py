@@ -2,6 +2,7 @@ import logging
 from typing import AsyncGenerator
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy import event
 from core.config import settings
 
 # Setup isolated logger instead of using print statements or standard stdout
@@ -23,20 +24,24 @@ async_engine = create_async_engine(
     pool_timeout=30.0,                    # Seconds to wait before throwing a connection starvation exception
     pool_recycle=1800,                    # Force recycle connections every 30 mins to mitigate database leaks
     pool_pre_ping=True,                   # Pessimistic disconnect handling (verifies liveness before executing)
-    
-    # --- Performance Optimization Execution Flags ---
-    # Prepared statements are cached globally by asyncpg, accelerating repetitive ORM executions
-    json_serializer=lambda obj: obj,      # Bypasses double serialization overhead for native JSONB operations
 )
 
-# 3. Asynchronous Session Factory Definition
+
+# 3. Configure transaction isolation level for SQLAlchemy connections
+@event.listens_for(async_engine.sync_engine, "connect")
+def set_isolation_level(dbapi_conn, connection_record):
+    """Sets transaction isolation to REPEATABLE_READ to prevent dirty reads and most anomalies."""
+    dbapi_conn.isolation_level = "REPEATABLE_READ"
+
+
 async_session_factory = async_sessionmaker(
     bind=async_engine,
     class_=AsyncSession,
-    expire_on_commit=False,               # Optimization: Prevents blocking network round-trips after a commit
+    expire_on_commit=False,
     autocommit=False,
-    autoflush=False                       # Performance: Defers flushing until explicitly called or before queries
+    autoflush=False
 )
+
 
 # 4. Declarative Metadata Base Class
 class Base(DeclarativeBase):
@@ -66,4 +71,4 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             # Guarantee connection closing and release back to the engine pool
             await session.close()
 
-    logger.info("Database session closed.")
+    logger.debug("Database session closed.")

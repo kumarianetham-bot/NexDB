@@ -22,25 +22,13 @@ class DebCreate(DebBase):
     """
     Schema validating the initial creation payload of a Deb workspace.
     Enforces structure before passing data forward to storage engines.
+    All fields except title and description are optional to allow blank workspace creation.
     """
     title: str = Field(..., min_length=3, max_length=255, description="Unique, descriptive workspace title")
     description: str = Field(..., max_length=1000, description="Detailed layout summary or contextual notes")
     visibility: DebVisibility = Field(default=DebVisibility.PRIVATE, description="Access permissions paradigm")
-    sql_ddl_url: str = Field(..., max_length=500, description="Cloud infrastructure link storing the raw source code text")
-    json_schema: str = Field(..., max_length=50000, description="Stringified JSON dictionary mapping the ERD structure")
-
-    @field_validator("json_schema")
-    @classmethod
-    def validate_json_structure(cls, value: str) -> str:
-        """
-        Defensive Programming: Rejects incoming requests immediately at the API gate
-        if the schema payload cannot be successfully parsed as valid JSON.
-        """
-        try:
-            json.loads(value)
-        except json.JSONDecodeError:
-            raise ValueError("The provided json_schema attribute is not a valid stringified JSON block.")
-        return value
+    sql_ddl_url: Optional[str] = Field(default=None, max_length=500, description="Optional URL to SQL DDL file (can be added later)")
+    json_schema: Optional[str] = Field(default=None, max_length=50000, description="Optional JSON schema (can be added later via sync endpoints)")
 
 
 class DebUpdateMetadata(BaseModel):
@@ -82,8 +70,8 @@ class DebResponse(DebBase):
     title: str
     description: str
     visibility: str
-    sql_ddl_url: str
-    json_schema: str
+    sql_ddl_url: Optional[str] = None
+    json_schema: Optional[str] = None
     health_score: int
     is_active: bool
     created_at: datetime
@@ -98,6 +86,6 @@ class DebInternalContext(BaseModel):
     """
     debid: int
     title: str
-    sql_ddl_url: str
-    json_schema: str
+    sql_ddl_url: Optional[str]
+    json_schema: Optional[str]
     current_health_score: int

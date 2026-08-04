@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Dict, Any
 
 from core.database import get_db
-from core.security import limiter
+from core.security import get_current_user_id, limiter
 
 from modules.debs import schemas as debs_schemas
 from modules.debs import repository as debs_repo
@@ -20,14 +20,6 @@ router = APIRouter(
         status.HTTP_429_TOO_MANY_REQUESTS: {"description": "Rate limit exceeded"}
     },
 )
-
-
-async def get_current_user_id() -> int:
-    """
-    Dependency mock simulating JWT decoding to enforce ownership boundaries.
-    Replace this with your centralized security decoder from core/security.py.
-    """
-    return 1  # Simulated User ID for Squad A workflow validation
 
 
 

@@ -1,7 +1,7 @@
 # JWT generation & password hashing
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Optional, Dict, Any
+from typing import Optional
 from fastapi import HTTPException, status, Depends
 from fastapi.security import OAuth2PasswordBearer
 from passlib.context import CryptContext
@@ -10,7 +10,6 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from core.config import settings
-from modules.auth import schemas as auth_schemas
 
 logger = logging.getLogger("nexdb.core.security")
 
@@ -24,10 +23,10 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login", auto_error=False)
 # ==============================================================================
 # 🛡️ 1. Initialisation Centralisée du Rate Limiting (SlowAPI + Redis Bridge)
 # ==============================================================================
-# Partage l'état de limitation des requêtes sur la base Redis n°1 pour l'ensemble des workers Docker
+# Partage l'état de limitation des requêtes sur la base Redis n°0 (app state)
 limiter = Limiter(
     key_func=get_remote_address,
-    storage_uri=f"redis://:{settings.REDIS_PASSWORD}@{settings.REDIS_HOST}:{settings.REDIS_PORT}/1",
+    storage_uri=f"redis://:{settings.REDIS_PASSWORD}@{settings.REDIS_HOST}:{settings.REDIS_PORT}/0",
     enabled=settings.ENV != "testing"  # Désactivé automatiquement lors des suites de tests automatisés
 )
 
@@ -68,6 +67,17 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     return encoded_jwt
 
 
+def create_refresh_token(data: dict) -> str:
+    """
+    Construit un jeton de rafraîchissement (Refresh Token) valide 7 jours.
+    Utilisé pour renouveler les jetons d'accès sans redemander l'authentification.
+    """
+    to_encode = data.copy()
+    expire = datetime.now(timezone.utc) + timedelta(days=7)
+    to_encode.update({"exp": int(expire.timestamp()), "type": "refresh"})
+    return jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
 # ==============================================================================
 # ⛓️ 4. Dépendances de Sécurité FastAPI (Authentication Guards)
 # ==============================================================================
@@ -92,8 +102,9 @@ async def get_current_user_id(token: str = Depends(oauth2_scheme)) -> int:
         
         # Extraction de la revendication 'sub' (Subject) contenant l'ID utilisateur unique
         userid_str: Optional[str] = payload.get("sub")
+        token_type: str = payload.get("type", "access")
         
-        if userid_str is None:
+        if userid_str is None or token_type != "access":
             raise credentials_exception
             
         return int(userid_str)

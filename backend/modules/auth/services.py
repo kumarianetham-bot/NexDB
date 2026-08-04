@@ -4,49 +4,15 @@ import logging
 from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from passlib.context import CryptContext
 from authlib.integrations.httpx_client import AsyncOAuth2Client
-import jwt
 
 from core.config import settings
+from core.security import hash_password, verify_password, create_access_token, create_refresh_token
 from modules.auth import schemas as auth_schemas
 from modules.auth import repository as auth_repo
 
 # Setup isolated logger for security auditing
 logger = logging.getLogger("nexdb.auth.services")
-
-# Password hashing context configuration (Bcrypt)
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
-
-def hash_password(password: str) -> str:
-    """Generates a secure salted Bcrypt hash from a plaintext string."""
-    return pwd_context.hash(password)
-
-
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Validates an inbound plain text string against a stored database hash."""
-    return pwd_context.verify(plain_password, hashed_password)
-
-
-def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
-    """
-    Constructs a cryptographically signed JSON Web Token (JWT).
-    Enforces expiration claims using timezone-aware constraints.
-    """
-    to_encode = data.copy()
-    
-    if expires_delta:
-        expire = datetime.now(timezone.utc) + expires_delta
-    else:
-        expire = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    
-    # Inject expiration claim into payload token block
-    to_encode.update({"exp": int(expire.timestamp())})
-    
-    # Signs the token block using the SHA256 architecture
-    encoded_jwt = jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
-    return encoded_jwt
 
 
 async def register_user(db: AsyncSession, user_data: auth_schemas.UserCreate):
@@ -82,7 +48,7 @@ async def register_user(db: AsyncSession, user_data: auth_schemas.UserCreate):
 
 async def authenticate_user(db: AsyncSession, credentials: auth_schemas.UserLogin) -> dict:
     """
-    Validates inbound lifecycle records and returns access token claims.
+    Validates inbound lifecycle records and returns access token claims plus refresh token.
     """
     user = await auth_repo.get_user_by_email_or_username(db, identifier=credentials.email_or_username)
     
@@ -108,13 +74,16 @@ async def authenticate_user(db: AsyncSession, credentials: auth_schemas.UserLogi
     token_claims = {
         "sub": str(user.userid),
         "username": user.username,
-        "email": user.email
+        "email": user.email,
+        "type": "access"
     }
 
     access_token = create_access_token(data=token_claims)
+    refresh_token = create_refresh_token(data={"sub": str(user.userid), "type": "refresh"})
     
     return {
         "access_token": access_token,
+        "refresh_token": refresh_token,
         "token_type": "bearer"
     }
 
@@ -130,7 +99,8 @@ async def authenticate_google_user(db: AsyncSession, auth_code: str, redirect_ur
         client_secret=settings.GOOGLE_CLIENT_SECRET
     ) as client:
         try:
-            token_endpoint = "https://googleapis.com"
+            # CORRECTED: Use official Google OAuth 2.0 token endpoint
+            token_endpoint = "https://oauth2.googleapis.com/token"
             token_response = await client.fetch_token(
                 url=token_endpoint,
                 code=auth_code,
@@ -144,22 +114,32 @@ async def authenticate_google_user(db: AsyncSession, auth_code: str, redirect_ur
                 detail="Failed to authenticate validation parameters with Google OpenID token servers."
             )
 
-    # 2. Extract profile payloads from the signed id_token
-    id_token = token_response.get("id_token")
-    if not id_token:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Google authorization server did not return a valid OIDC identity token token block."
-        )
-        
-    try:
-        # Decode without verification checks since we fetched it securely directly from Google's endpoint via TLS
-        user_info = jwt.decode(id_token, options={"verify_signature": False})
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Identity payload block parsing error. Token structure is corrupted."
-        )
+        access_token = token_response.get("access_token")
+        if not access_token:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Google authorization server did not return an access token."
+            )
+
+        try:
+            userinfo_endpoint = "https://openidconnect.googleapis.com/v1/userinfo"
+            userinfo_response = await client.get(
+                userinfo_endpoint,
+                headers={"Authorization": f"Bearer {access_token}"}
+            )
+            user_info = userinfo_response.json()
+        except Exception as e:
+            logger.error(f"Failed to fetch Google user info: {str(e)}")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unable to retrieve valid user profile information from Google."
+            )
+
+        if not isinstance(user_info, dict):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Received malformed user profile data from Google."
+            )
 
     email = user_info.get("email")
     google_name = user_info.get("name", "").replace(" ", "").lower()
@@ -211,12 +191,15 @@ async def authenticate_google_user(db: AsyncSession, auth_code: str, redirect_ur
     token_claims = {
         "sub": str(user.userid),
         "username": user.username,
-        "email": user.email
+        "email": user.email,
+        "type": "access"
     }
 
     access_token = create_access_token(data=token_claims)
+    refresh_token = create_refresh_token(data={"sub": str(user.userid), "type": "refresh"})
     
     return {
         "access_token": access_token,
+        "refresh_token": refresh_token,
         "token_type": "bearer"
     }

@@ -10,7 +10,7 @@ class User(Base):
     SQLAlchemy Model representing system users (Squad A ownership).
     Enforces modern SQLAlchemy 2.0 type-safe mappings.
     """
-    __tablename__ = "user"
+    __tablename__ = "users"
 
     userid: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     
@@ -32,3 +32,5 @@ class User(Base):
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False
     )
+
+    items: Mapped[List["Debs"]] = relationship("Debs", back_populates="owner")

@@ -1,3 +1,5 @@
+# Debs models
+
 import enum
 from datetime import datetime, timezone
 from sqlalchemy import String, Boolean, ForeignKey, SmallInteger, Enum, DateTime
@@ -34,8 +36,8 @@ class Debs(Base):
         default=DebVisibility.PRIVATE, 
         nullable=False
     )
-    sql_ddl_url: Mapped[str] = mapped_column(String(500), nullable=False)
-    json_schema: Mapped[str] = mapped_column(String(5000), nullable=False) 
+    sql_ddl_url: Mapped[str] = mapped_column(String(500), nullable=True, default=None)
+    json_schema: Mapped[str] = mapped_column(String(50000), nullable=True, default=None)
     health_score: Mapped[int] = mapped_column(SmallInteger, default=100, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
