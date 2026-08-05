@@ -29,4 +29,4 @@ class WorkerSettings:
 
     @staticmethod
     def redis_settings() -> RedisSettings:
-        return RedisSettings.from_dsn(get_settings().redis_url)
+        return RedisSettings.from_dsn(get_settings().REDIS_URL)

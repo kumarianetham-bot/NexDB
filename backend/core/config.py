@@ -1,41 +1,76 @@
-"""
-Centralized settings, loaded once from environment variables / .env file.
+import os
+from typing import List
 
-NOTE for Squad A: this file is shared infra. If you need to add auth-specific
-settings (JWT_SECRET_KEY, JWT_ALGORITHM, etc.) add the fields here rather than
-creating a second Settings class elsewhere — one source of truth.
-"""
-from functools import lru_cache
-
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    """
+    Centralized Platform Configuration Environment Registry.
+    Loads, strongly types, and validates environment variables at container startup.
+    """
 
-    # --- Database / Redis (Squad A owns wiring in core/database.py, core/redis.py) ---
-    database_url: str = "postgresql+asyncpg://nexdb:nexdb@localhost:5432/nexdb"
-    redis_url: str = "redis://localhost:6379/0"
+    # --- System & Deployment Environment ---
+    ENV: str = Field(default="development")
+    PROJECT_NAME: str = Field(default="NexDB API Engine")
 
-    # --- Auth (Squad A) ---
-    jwt_secret_key: str = "change-me"
-    jwt_algorithm: str = "HS256"
-    jwt_expire_minutes: int = 60
+    # --- Database (PostgreSQL + pgvector) ---
+    DATABASE_URL: str = Field(...)
 
-    # --- AI (Squad B) ---
-    openai_api_key: str = ""
-    openai_model: str = "gpt-4o"
-    openai_embedding_model: str = "text-embedding-3-small"
-    ai_request_timeout_seconds: int = 30
-    ai_max_retries: int = 3
+    # --- Redis ---
+    REDIS_HOST: str = Field(default="localhost")
+    REDIS_PORT: int = Field(default=6379)
+    REDIS_PASSWORD: str = Field(default="")
 
-    # --- Cloudinary (Squad A) ---
-    cloudinary_cloud_name: str = ""
-    cloudinary_api_key: str = ""
-    cloudinary_api_secret: str = ""
+    # --- AI (OpenAI SDK) — used by shared/ai/client.py ---
+    OPENAI_API_KEY: str = Field(...)
+    OPENAI_MODEL: str = Field(default="gpt-4o")
+    OPENAI_EMBEDDING_MODEL: str = Field(default="text-embedding-3-small")
+    AI_REQUEST_TIMEOUT_SECONDS: int = Field(default=30)
+    AI_MAX_RETRIES: int = Field(default=3)
+
+    # --- Auth / JWT ---
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=60)
+    JWT_SECRET_KEY: str = Field(...)
+    JWT_ALGORITHM: str = Field(default="HS256")
+
+    # --- Google OAuth ---
+    GOOGLE_CLIENT_ID: str = Field(default="")
+    GOOGLE_CLIENT_SECRET: str = Field(default="")
+
+    # --- Cloudinary ---
+    CLOUDINARY_URL: str = Field(default="")
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=True,
+        extra="ignore",
+    )
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def force_async_postgresql_driver(cls, value: str) -> str:
+        if not value or not isinstance(value, str):
+            return value
+        if value.startswith("postgresql://"):
+            return value.replace("postgresql://", "postgresql+asyncpg://", 1)
+        if value.startswith("postgres://"):
+            return value.replace("postgres://", "postgresql+asyncpg://", 1)
+        return value
+
+    @property
+    def REDIS_URL(self) -> str:
+        """Composed Redis DSN — used by workers/worker.py (arq) which needs a single URL."""
+        auth = f":{self.REDIS_PASSWORD}@" if self.REDIS_PASSWORD else ""
+        return f"redis://{auth}{self.REDIS_HOST}:{self.REDIS_PORT}/0"
 
 
-@lru_cache
+# Global singleton instance — Squad A's modules import this directly
+settings = Settings()
+
+
 def get_settings() -> Settings:
-    """Cached singleton — import this everywhere instead of instantiating Settings()."""
-    return Settings()
+    """Function-style accessor — Squad B's modules (shared/ai/client.py) import this."""
+    return settings

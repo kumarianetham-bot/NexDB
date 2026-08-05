@@ -1,50 +1,110 @@
-# NexDB AI — Backend Scaffold (Squad B)
+# NexDB AI — Backend
 
-This is the Squad B slice of the backend: AI + Collaboration. Squad A's slice
-(`auth`, `debs`, `core/database.py`, `core/redis.py`, etc.) is not included
-here — merge it in alongside this when both squads are ready.
+An AI-powered collaborative database development platform. Backend follows
+Clean Architecture / DDD-lite / Modular Monolith principles, split across two
+squads.
 
-## What's working right now
+---
 
-- `shared/ai/client.py` — full OpenAI wrapper (retries, JSON mode, embeddings). Done.
-- `modules/ai_review/skills/explain.py` — done, working end to end.
-- `modules/ai_review/skills/generate.py` — done, working end to end.
-- `modules/ai_review/skills/review.py` — done, working end to end (schema-grounding TODO noted inline).
-- `modules/ai_review/skills/optimize.py` — done, returns raw dict (schema TODO noted inline).
-- Full `router.py` / `services.py` / `repository.py` / `models.py` chain for `ai_review`.
+## 🎯 Squad Ownership
 
-## What's stubbed (`NotImplementedError`) — build these next, one at a time
+```text
+backend/
+├── core/                          # Squad A — db, redis, security, websockets, config, exceptions
+├── shared/
+│   ├── rag/                       # Squad A — retriever, embedder, models (infra only)
+│   └── ai/                        # Squad B — OpenAI client wrapper, prompt templates
+└── modules/
+    ├── auth/                      # Squad A — router, services, repository, models, schemas
+    ├── debs/                      # Squad A — the aggregate root (router, parser, reader, etc.)
+    ├── ai_review/                 # Squad B — AI skills (explain, generate, review, fix, etc.)
+    └── collaboration/             # Squad B — messages, comments, WebSocket
+```
 
-- `modules/ai_review/skills/fix.py`
-- `modules/ai_review/skills/detect_vulnerability.py`
-- `modules/ai_review/skills/suggest_index.py`
-- `modules/ai_review/skills/normalize.py`
-- `modules/collaboration/*` (models, repository, services, router — messages + comments + WebSocket)
-- `workers/jobs/ai_analysis_job.py` (queued job, only handles "review" skill so far)
+---
 
-Each stub file has a docstring explaining exactly what to build and which
-existing file to copy the pattern from. Recommended build order matches the
-phase plan we discussed:
+## 🏛️ Architectural Guardrails (both squads)
 
-1. `fix.py` (self-contained, no dependencies)
-2. `detect_vulnerability.py` (self-contained)
-3. `collaboration` module (messages first, then WebSocket)
-4. `suggest_index.py` (needs Squad A's schema reader — coordinate before starting)
-5. `normalize.py` (needs schema reader + ideally RAG)
+### 1. Repository Pattern — strict isolation
+Routers and services never write raw SQLAlchemy queries or touch the DB
+session directly. All SQL/ORM access lives inside each module's
+`repository.py`.
 
-## Running it locally
+### 2. Cross-module communication via `debs/reader.py`
+`ai_review` and `collaboration` are forbidden from importing `debs.models` or
+calling `debs.repository` directly. `debs/reader.py` is the stable, public,
+read-only interface other modules consume.
 
+### 3. RAG infra vs. AI logic
+Squad A owns `shared/rag/` (embedder, retriever — the vector storage
+highway). Squad B owns `shared/ai/` (the OpenAI client + prompts — the
+business logic that calls it). `ai_review` skills import Squad A's retriever;
+they never touch vector storage directly.
+
+### 4. The OpenAI SDK
+`openai` is imported **only** in `shared/ai/client.py`. Every AI skill calls
+`AIClient`, never the SDK directly.
+
+---
+
+## 📁 Component Breakdown
+
+### Core Infrastructure (`/core`)
+- `config.py` — Pydantic Settings, loads all environment variables
+- `database.py` — async SQLAlchemy engine + `get_db` session dependency
+  (aliased as `get_session` for Squad B's modules)
+- `redis.py` — connection pool for caching and job routing
+- `security.py` — password hashing, JWT generation/validation
+- `websockets.py` — central connection manager for live client streams
+- `exceptions.py` — global error handling middleware
+
+### Auth (`/modules/auth`)
+CRUD-shaped module handling user onboarding, Google OAuth, and token cycles.
+
+### Debs — the aggregate root (`/modules/debs`)
+- `parser.py` — SQL DDL ↔ JSON schema conversion
+- `reader.py` — safe read-only gateway (e.g. `get_deb_context_for_ai(deb_id)`)
+  preventing cross-squad cyclic dependencies
+
+### AI Review (`/modules/ai_review`)
+One file per AI capability under `skills/` (explain, generate, review,
+optimize, fix, detect_vulnerability, suggest_index, normalize). Each skill:
+prompt in `shared/ai/prompts/<skill>.py` → schema in `schemas.py` →
+implementation in `skills/<skill>.py` → orchestration in `services.py` →
+endpoint in `router.py`.
+
+### Collaboration (`/modules/collaboration`)
+Chat messages, comments, and WebSocket real-time updates for a given `deb_id`.
+
+---
+
+## 🛠️ Local Setup
+
+**Via Docker (recommended once `.env` has all required vars):**
 ```bash
-cp backend/.env.example backend/.env   # fill in OPENAI_API_KEY at minimum
+cp backend/.env.example backend/.env   # fill in required values
 docker compose up --build
 ```
 
-- API: http://localhost:8000/docs (Swagger UI — try `/ai/explain` and `/ai/generate` immediately, no schema needed)
+**Native (Windows-friendly, no Docker required):**
+```bash
+cd backend
+python -m venv venv
+venv\Scripts\activate        # or `source venv/bin/activate` on Mac/Linux
+pip install -r requirements.txt
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+```
+
+- API docs: http://localhost:8000/docs
 - Health check: http://localhost:8000/health
 
-## Rules to keep the architecture intact as you build
+---
 
-- **Never import `openai` outside `shared/ai/client.py`.** Skills call `AIClient`, not the SDK.
-- **Never touch the DB session outside `repository.py` files.** `services.py` calls repositories, not `session.execute()` directly.
-- **Never import `modules.debs.models` directly** once Squad A's `debs` module exists — use `modules.debs.reader` (their public read interface) instead. Same rule applies to any module reaching into another's internals.
-- One skill = one file in `skills/`. Don't grow `services.py` into a god-file again.
+## 🤝 Hand-off Points
+
+- **Squad B needs Deb data** → use `backend.modules.debs.reader`. Never import
+  `debs.models` directly.
+- **Squad B needs retrieval/RAG** → use `shared/rag/retriever.py`. Squad B
+  does not touch vector storage internals.
+- **Squad A needs an AI capability** → call it through `modules.ai_review`'s
+  router/service layer, not the OpenAI SDK directly.

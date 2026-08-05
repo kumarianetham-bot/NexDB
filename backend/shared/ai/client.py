@@ -40,16 +40,15 @@ class AIClientError(Exception):
 class AIClient:
     """Thin async wrapper around the OpenAI Chat Completions + Embeddings APIs."""
 
-    def __init__(self) -> None:
+   def __init__(self) -> None:
         settings = get_settings()
         self._client = AsyncOpenAI(
-            api_key=settings.openai_api_key,
-            timeout=settings.ai_request_timeout_seconds,
+            api_key=settings.OPENAI_API_KEY,
+            timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
         )
-        self._model = settings.openai_model
-        self._embedding_model = settings.openai_embedding_model
-        self._max_retries = settings.ai_max_retries
-
+        self._model = settings.OPENAI_MODEL
+        self._embedding_model = settings.OPENAI_EMBEDDING_MODEL
+        self._max_retries = settings.AI_MAX_RETRIES
     @retry(
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=1, max=8),
