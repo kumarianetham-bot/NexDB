@@ -7,7 +7,7 @@ from slowapi.errors import RateLimitExceeded
 
 # Core Infrastructure Imports (Squad A Foundations)
 from core.config import settings
-from core.database import async_engine
+from core.database import async_engine, Base
 from core.redis import redis_manager
 from core.security import limiter
 from core.exceptions import register_exception_handlers
@@ -18,6 +18,15 @@ from modules.debs.router import router as debs_router
 from modules.collaboration.router import router as collaboration_router
 from modules.ai_review.router import router as ai_review_router
 
+# Model imports — required so each table registers with Base.metadata before
+# create_all() runs below. Not directly used elsewhere in this file, but the
+# import itself has the necessary side effect.
+import modules.auth.models          # noqa: F401
+import modules.debs.models          # noqa: F401
+import modules.ai_review.models     # noqa: F401
+import modules.collaboration.models # noqa: F401
+ #import shared.rag.models            # noqa: F401
+
 # Configure centralized root logging format matching standard system audits
 logging.basicConfig(
     level=logging.INFO if settings.ENV == "production" else logging.DEBUG,
@@ -26,7 +35,7 @@ logging.basicConfig(
 logger = logging.getLogger("nexdb.main")
 
 
-# --- Application Lifecycle Management ---  
+# --- Application Lifecycle Management ---
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -35,17 +44,24 @@ async def lifespan(app: FastAPI):
     """
     # --- Startup Pipeline Actions ---
     logger.info(f"Booting NexDB API Engine Engine in '{settings.ENV}' environment context...")
-    
+
     # Initialize the centralized Redis pipeline connection pool
     redis_manager.initialize_pool()
-    
+
+    # Dev convenience: auto-create tables that don't exist yet.
+    # NOTE: does not alter existing tables — use Alembic migrations for schema
+    # changes later (e.g. adding a column to an existing table).
+    async with async_engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    logger.info("Database tables verified/created.")
+
     yield  # -------------------------------------------------------------------
     # --- Shutdown Pipeline Actions (Graceful Container Cleanup) ---
     logger.info("Executing container shutdown protocols. Revoking system resources safely...")
-    
+
     # Safely deallocate and drain the Redis pool channels
     await redis_manager.close_pool()
-    
+
     # Dispose of the active asynchronous database engine connection frames
     await async_engine.dispose()
     logger.info("Application lifecycle termination completed successfully.")
@@ -98,8 +114,8 @@ app.include_router(ai_review_router)
 
 
 @app.get(
-    "/", 
-    status_code=200, 
+    "/",
+    status_code=200,
     tags=["Platform Monitoring Infrastructure"],
     summary="Root checking path returning basic baseline status parameters"
 )

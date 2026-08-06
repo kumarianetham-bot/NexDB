@@ -35,15 +35,15 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     Enforces expiration claims using timezone-aware constraints.
     """
     to_encode = data.copy()
-    
+
     if expires_delta:
         expire = datetime.now(timezone.utc) + expires_delta
     else:
         expire = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    
+
     # Inject expiration claim into payload token block
     to_encode.update({"exp": int(expire.timestamp())})
-    
+
     # Signs the token block using the SHA256 architecture
     encoded_jwt = jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
     return encoded_jwt
@@ -70,12 +70,13 @@ async def register_user(db: AsyncSession, user_data: auth_schemas.UserCreate):
     secure_password_hash = hash_password(user_data.password)
 
     new_user = await auth_repo.create_user(
-        db, 
-        email=user_data.email, 
-        username=user_data.username, 
+        db,
+        email=user_data.email,
+        username=user_data.username,
+        full_name=user_data.full_name,
         hashed_password=secure_password_hash
     )
-    
+
     logger.info(f"User registration success. User ID: {new_user.userid}")
     return new_user
 
@@ -85,7 +86,7 @@ async def authenticate_user(db: AsyncSession, credentials: auth_schemas.UserLogi
     Validates inbound lifecycle records and returns access token claims.
     """
     user = await auth_repo.get_user_by_email_or_username(db, identifier=credentials.email_or_username)
-    
+
     invalid_credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Incorrect username, email, or authentication security key phrase.",
@@ -112,7 +113,7 @@ async def authenticate_user(db: AsyncSession, credentials: auth_schemas.UserLogi
     }
 
     access_token = create_access_token(data=token_claims)
-    
+
     return {
         "access_token": access_token,
         "token_type": "bearer"
@@ -151,7 +152,7 @@ async def authenticate_google_user(db: AsyncSession, auth_code: str, redirect_ur
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Google authorization server did not return a valid OIDC identity token token block."
         )
-        
+
     try:
         # Decode without verification checks since we fetched it securely directly from Google's endpoint via TLS
         user_info = jwt.decode(id_token, options={"verify_signature": False})
@@ -163,6 +164,7 @@ async def authenticate_google_user(db: AsyncSession, auth_code: str, redirect_ur
 
     email = user_info.get("email")
     google_name = user_info.get("name", "").replace(" ", "").lower()
+    full_name = user_info.get("name", "") or email.split("@")[0]
     avatar_url = user_info.get("picture", "")
 
     if not email:
@@ -180,7 +182,7 @@ async def authenticate_google_user(db: AsyncSession, auth_code: str, redirect_ur
         base_username = google_name if google_name else email.split("@")[0]
         username = base_username
         counter = 1
-        
+
         while await auth_repo.get_user_by_username(db, username=username):
             username = f"{base_username}{counter}"
             counter += 1
@@ -192,9 +194,10 @@ async def authenticate_google_user(db: AsyncSession, auth_code: str, redirect_ur
             db,
             email=email,
             username=username,
+            full_name=full_name,
             hashed_password=placeholder_hash
         )
-        
+
         # Manually link the third-party avatar provided during creation
         user.avatar_url = avatar_url
         db.add(user)
@@ -215,7 +218,7 @@ async def authenticate_google_user(db: AsyncSession, auth_code: str, redirect_ur
     }
 
     access_token = create_access_token(data=token_claims)
-    
+
     return {
         "access_token": access_token,
         "token_type": "bearer"

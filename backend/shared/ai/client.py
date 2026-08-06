@@ -40,7 +40,7 @@ class AIClientError(Exception):
 class AIClient:
     """Thin async wrapper around the OpenAI Chat Completions + Embeddings APIs."""
 
-   def __init__(self) -> None:
+    def __init__(self) -> None:
         settings = get_settings()
         self._client = AsyncOpenAI(
             api_key=settings.OPENAI_API_KEY,

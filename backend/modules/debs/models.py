@@ -23,24 +23,24 @@ class Debs(Base):
 
     debid: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     owner_id: Mapped[int] = mapped_column(
-        ForeignKey("users.userid", ondelete="CASCADE"), 
+        ForeignKey("user.userid", ondelete="CASCADE"),
         nullable=False,
         index=True
     )
     title: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     description: Mapped[str] = mapped_column(String(1000), nullable=False)
     visibility: Mapped[DebVisibility] = mapped_column(
-        Enum(DebVisibility, name="deb_visibility_enum"), 
-        default=DebVisibility.PRIVATE, 
+        Enum(DebVisibility, name="deb_visibility_enum"),
+        default=DebVisibility.PRIVATE,
         nullable=False
     )
     sql_ddl_url: Mapped[str] = mapped_column(String(500), nullable=False)
-    json_schema: Mapped[str] = mapped_column(String(5000), nullable=False) 
+    json_schema: Mapped[str] = mapped_column(String(5000), nullable=False)
     health_score: Mapped[int] = mapped_column(SmallInteger, default=100, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), 
-        default=lambda: datetime.now(timezone.utc), 
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
         nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
@@ -50,7 +50,7 @@ class Debs(Base):
         nullable=False
     )
 
-    owner: Mapped["User"] = relationship("User", back_populates="items")
+    owner: Mapped["User"] = relationship("User")
 
     def __repr__(self) -> str:
         return (

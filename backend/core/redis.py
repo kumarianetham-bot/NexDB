@@ -25,8 +25,9 @@ class RedisConnectionManager:
         if self._pool is not None:
             return
 
-        # Secure connection configuration with integrated safety parameters
-        redis_url = f"redis://:{settings.REDIS_PASSWORD}@{settings.REDIS_HOST}:{settings.REDIS_PORT}/0"
+      # Secure connection configuration with integrated safety parameters
+        auth_segment = f":{settings.REDIS_PASSWORD}@" if settings.REDIS_PASSWORD else ""
+        redis_url = f"redis://{auth_segment}{settings.REDIS_HOST}:{settings.REDIS_PORT}/0"
         
         try:
             self._pool = aioredis.ConnectionPool.from_url(

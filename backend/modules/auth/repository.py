@@ -40,7 +40,7 @@ async def get_user_by_email_or_username(db: AsyncSession, identifier: str) -> Us
     return result.scalar_one_or_none()
 
 
-async def create_user(db: AsyncSession, email: str, username: str, hashed_password: str) -> User:
+async def create_user(db: AsyncSession, email: str, username: str, full_name: str, hashed_password: str) -> User:
     """
     Persists a sanitized and cryptographically hashed User profile record.
     The session commit lifecycle is managed safely upstream by the get_db dependency.
@@ -48,6 +48,7 @@ async def create_user(db: AsyncSession, email: str, username: str, hashed_passwo
     new_user = User(
         email=email,
         username=username,
+        full_name=full_name,
         hashed_password=hashed_password,
         is_active=True
     )

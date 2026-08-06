@@ -16,14 +16,14 @@ if DATABASE_URL.startswith("postgresql://"):
 async_engine = create_async_engine(
     DATABASE_URL,
     echo=settings.ENV == "development",   # Log raw SQL statements ONLY during development
-    
+
     # --- Performance Tuning & Connection Management ---
     pool_size=20,                         # Active connections kept open persistently per worker container
     max_overflow=10,                      # Maximum bursting buffer connections permitted during traffic spikes
     pool_timeout=30.0,                    # Seconds to wait before throwing a connection starvation exception
     pool_recycle=1800,                    # Force recycle connections every 30 mins to mitigate database leaks
     pool_pre_ping=True,                   # Pessimistic disconnect handling (verifies liveness before executing)
-    
+
     # --- Performance Optimization Execution Flags ---
     # Prepared statements are cached globally by asyncpg, accelerating repetitive ORM executions
     json_serializer=lambda obj: obj,      # Bypasses double serialization overhead for native JSONB operations
@@ -65,6 +65,8 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
         finally:
             # Guarantee connection closing and release back to the engine pool
             await session.close()
-
     logger.info("Database session closed.")
-    get_session = get_db
+
+# Alias: Squad A's modules import get_db, Squad B's modules import get_session.
+# Both point at the same dependency so either naming convention works.
+get_session = get_db
