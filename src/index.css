@@ -1,0 +1,213 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --nexdb-bg: #0A0D12;
+  --nexdb-surface: #10141C;
+  --nexdb-surface-2: #161B26;
+  --nexdb-border: #1F2733;
+  --nexdb-border-light: #2A3444;
+  --nexdb-signal: #2E6BFF;
+  --nexdb-signal-bright: #6E9BFF;
+  --nexdb-signal-dim: #1C3F99;
+  --nexdb-structure: #21D4B4;
+  --nexdb-structure-dim: #12836D;
+  --nexdb-alloy: #C8D2E0;
+  --nexdb-alloy-dim: #8D96A8;
+  --nexdb-ink-hi: #EAF0FF;
+  --nexdb-ink-mid: #B7C0D4;
+  --nexdb-ink-dim: #7C87A0;
+  --nexdb-amber: #FFB648;
+  --nexdb-danger: #FF5C7A;
+
+  /* NOTE: these must be SPACE-separated ("R G B"), not comma-separated. Tailwind's
+     rgb(var(--x) / <alpha-value>) syntax is the modern CSS Color 4 space+slash syntax —
+     mixing it with comma-separated values (e.g. "10, 13, 18") produces invalid CSS that
+     the browser silently drops, which is what was causing colors/borders to vanish. */
+  --nexdb-bg-rgb: 10 13 18;
+  --nexdb-surface-rgb: 16 20 28;
+  --nexdb-surface-2-rgb: 22 27 38;
+  --nexdb-border-rgb: 31 39 51;
+  --nexdb-border-light-rgb: 42 52 68;
+  --nexdb-signal-rgb: 46 107 255;
+  --nexdb-signal-bright-rgb: 110 155 255;
+  --nexdb-signal-dim-rgb: 28 63 153;
+  --nexdb-structure-rgb: 33 212 180;
+  --nexdb-structure-dim-rgb: 18 131 109;
+  --nexdb-alloy-rgb: 200 210 224;
+  --nexdb-alloy-dim-rgb: 141 150 168;
+  --nexdb-ink-hi-rgb: 234 240 255;
+  --nexdb-ink-mid-rgb: 183 192 212;
+  --nexdb-ink-dim-rgb: 124 135 160;
+  --nexdb-amber-rgb: 255 182 72;
+  --nexdb-danger-rgb: 255 92 122;
+}
+
+/* Theme overrides */
+.theme-deep-dark {
+  --nexdb-bg: #05050a;
+  --nexdb-surface: #0b0b10;
+  --nexdb-surface-2: #111217;
+  --nexdb-border: #15161b;
+  --nexdb-border-light: #1f2129;
+  --nexdb-bg-rgb: 5 5 10;
+  --nexdb-surface-rgb: 11 11 16;
+  --nexdb-surface-2-rgb: 17 18 23;
+  --nexdb-border-rgb: 21 22 27;
+  --nexdb-border-light-rgb: 31 33 41;
+  color-scheme: dark;
+}
+
+.theme-white {
+  --nexdb-bg: #FFFFFF;
+  --nexdb-surface: #F7F8FA;
+  --nexdb-surface-2: #EFEFF2;
+  --nexdb-border: #E0E3EA;
+  --nexdb-border-light: #CBD2DE;
+  --nexdb-signal: #1A4ED8;
+  --nexdb-signal-bright: #3D7BFF;
+  --nexdb-signal-dim: #1C3F99;
+  --nexdb-structure: #0E9B7A;
+  --nexdb-structure-dim: #0B7A60;
+  --nexdb-alloy: #1F2937;
+  --nexdb-alloy-dim: #3A4458;
+  --nexdb-ink-hi: #10141C;
+  --nexdb-ink-mid: #3A4458;
+  --nexdb-ink-dim: #64748B;
+  --nexdb-amber: #B45309;
+  --nexdb-danger: #DC2626;
+
+  --nexdb-bg-rgb: 255 255 255;
+  --nexdb-surface-rgb: 247 248 250;
+  --nexdb-surface-2-rgb: 239 239 242;
+  --nexdb-border-rgb: 224 227 234;
+  --nexdb-border-light-rgb: 203 210 222;
+  --nexdb-signal-rgb: 26 78 216;
+  --nexdb-signal-bright-rgb: 61 123 255;
+  --nexdb-signal-dim-rgb: 28 63 153;
+  --nexdb-structure-rgb: 14 155 122;
+  --nexdb-structure-dim-rgb: 11 122 96;
+  --nexdb-alloy-rgb: 31 41 55;
+  --nexdb-alloy-dim-rgb: 58 68 88;
+  --nexdb-ink-hi-rgb: 16 20 28;
+  --nexdb-ink-mid-rgb: 58 68 88;
+  --nexdb-ink-dim-rgb: 100 116 139;
+  --nexdb-amber-rgb: 180 83 9;
+  --nexdb-danger-rgb: 220 38 38;
+  color-scheme: light;
+}
+
+/* Browsers ship an 8px default margin on <body>. Left un-reset, that shows up as a visible
+   border/gap around every screen (the page underneath the body is white by default). */
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--nexdb-bg);
+}
+
+/* Reserve the scrollbar's width permanently, whether or not a scrollbar is actually showing.
+   Without this, switching between pages/Debs with different content heights makes the
+   scrollbar pop in and out, shifting the whole layout (incl. the sidebar) — the "shaking". */
+html {
+  scrollbar-gutter: stable;
+  overflow-x: hidden;
+}
+
+body, #root {
+  overflow-x: hidden;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  background: var(--nexdb-bg);
+  color: var(--nexdb-ink-hi);
+  font-family: 'Inter', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: 'Space Grotesk', sans-serif;
+}
+
+code, .font-mono {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* subtle schematic grid used behind hero/canvas areas — echoes the schema-graph motif */
+.nexdb-grid-bg {
+  background-image:
+    linear-gradient(rgb(var(--nexdb-signal-rgb) / 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--nexdb-signal-rgb) / 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #232B3A; border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: rgb(var(--nexdb-signal-rgb)); }
+
+.scroll-thin::-webkit-scrollbar { width: 6px; }
+.scroll-thin { scrollbar-gutter: stable; }
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+.pulse-dot { animation: pulse-dot 2s ease-in-out infinite; }
+
+/* Login / Signup motion kit ------------------------------------------------ */
+
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in-up {
+  opacity: 0;
+  animation: fade-in-up 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes modal-pop {
+  from { opacity: 0; transform: scale(0.95) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.animate-modal-pop {
+  opacity: 0;
+  animation: modal-pop 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes blob-float {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(24px, -28px) scale(1.08); }
+  66% { transform: translate(-18px, 20px) scale(0.94); }
+}
+.animate-blob { animation: blob-float 11s ease-in-out infinite; }
+.animate-blob-slow { animation: blob-float 16s ease-in-out infinite reverse; }
+
+@keyframes shimmer-sweep {
+  0% { transform: translateX(-120%) skewX(-15deg); }
+  100% { transform: translateX(220%) skewX(-15deg); }
+}
+.animate-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.25), transparent);
+  transform: translateX(-120%) skewX(-15deg);
+  animation: shimmer-sweep 2.8s ease-in-out infinite;
+  animation-delay: 1.2s;
+}
+
+@keyframes shake-x {
+  10%, 90% { transform: translateX(-1px); }
+  20%, 80% { transform: translateX(2px); }
+  30%, 50%, 70% { transform: translateX(-4px); }
+  40%, 60% { transform: translateX(4px); }
+}
+.animate-shake { animation: shake-x 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+

@@ -1,0 +1,108 @@
+import { useState } from "react";
+import { useNavigate, Link } from "react-router-dom";
+import { ArrowRight } from "lucide-react";
+import Logo from "../components/Logo";
+import { useLang } from "../i18n/LanguageContext";
+import { useAuth } from "../context/AuthContext";
+
+export default function Signup() {
+  const { t } = useLang();
+  const navigate = useNavigate();
+  const { signup } = useAuth();
+  const [loading, setLoading] = useState(false);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setTimeout(() => {
+      // Account created — now send them to Login to actually sign in with it, per the
+      // requested flow: create account first, then log in.
+      signup({ name, email });
+      navigate("/login", { state: { justSignedUp: true } });
+    }, 450);
+  };
+
+  return (
+    <div className="min-h-screen w-full flex items-center justify-center bg-base-bg nexdb-grid-bg text-ink-hi px-6 relative overflow-hidden">
+      {/* ambient floating gradient blobs, same motion language as Login */}
+      <div className="absolute -top-24 -left-16 w-96 h-96 rounded-full bg-signal/15 blur-3xl animate-blob" />
+      <div className="absolute bottom-0 right-0 w-80 h-80 rounded-full bg-structure/15 blur-3xl animate-blob-slow" />
+
+      <div className="w-full max-w-[400px] bg-base-surface border border-base-border rounded-xl2 p-8 relative z-10 animate-modal-pop">
+        <div className="flex justify-center mb-6 animate-fade-in-up" style={{ animationDelay: "80ms" }}>
+          <Logo size={28} />
+        </div>
+        <h1 className="font-display text-2xl font-semibold text-center animate-fade-in-up" style={{ animationDelay: "140ms" }}>
+          {t.signup.title}
+        </h1>
+        <p className="text-ink-dim text-sm text-center mt-2 animate-fade-in-up" style={{ animationDelay: "190ms" }}>
+          {t.signup.subtitle}
+        </p>
+
+        <form onSubmit={handleSubmit} className="space-y-4 mt-7">
+          <div className="animate-fade-in-up" style={{ animationDelay: "240ms" }}>
+            <label className="text-xs text-ink-dim uppercase tracking-wide">{t.signup.name}</label>
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
+              placeholder="Ada Lovelace"
+            />
+          </div>
+          <div className="animate-fade-in-up" style={{ animationDelay: "280ms" }}>
+            <label className="text-xs text-ink-dim uppercase tracking-wide">{t.login.email}</label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
+              placeholder="you@company.com"
+            />
+          </div>
+          <div className="animate-fade-in-up" style={{ animationDelay: "320ms" }}>
+            <label className="text-xs text-ink-dim uppercase tracking-wide">{t.login.password}</label>
+            <input
+              type="password"
+              required
+              className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
+              placeholder="••••••••"
+            />
+          </div>
+          <div className="animate-fade-in-up" style={{ animationDelay: "360ms" }}>
+            <label className="text-xs text-ink-dim uppercase tracking-wide">{t.signup.confirm}</label>
+            <input
+              type="password"
+              required
+              className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
+              placeholder="••••••••"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="relative overflow-hidden w-full flex items-center justify-center gap-2 rounded-lg bg-nexdb-gradient text-[#050709] font-medium py-2.5 mt-2 shadow-glow-signal hover:brightness-110 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all animate-fade-in-up animate-shimmer disabled:opacity-90"
+            style={{ animationDelay: "400ms" }}
+          >
+            {loading ? (
+              <span className="w-4 h-4 rounded-full border-2 border-[#050709]/30 border-t-[#050709] animate-spin" />
+            ) : (
+              <>
+                {t.signup.create} <ArrowRight size={16} />
+              </>
+            )}
+          </button>
+        </form>
+
+        <p className="text-center text-sm text-ink-dim mt-6 animate-fade-in-up" style={{ animationDelay: "440ms" }}>
+          {t.signup.haveAccount}{" "}
+          <Link to="/login" className="text-signal-bright hover:underline">{t.signup.signIn}</Link>
+        </p>
+      </div>
+    </div>
+  );
+}
