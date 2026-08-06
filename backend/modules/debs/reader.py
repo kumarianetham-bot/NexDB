@@ -113,3 +113,7 @@ class DebsPublicReader:
 
         # Map each model object safely into a DTO dictionary
         return [cls._to_dto(deb) for deb in db_records]
+
+class DebsReader:
+    def __init__(self):
+        pass

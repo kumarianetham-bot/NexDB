@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Depends, status, Request
+from fastapi import APIRouter, Depends, status, Request,FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
+import uvicorn
 from core.database import get_db
 from core.security import limiter
 from modules.auth import services as auth_services
@@ -80,3 +81,8 @@ async def google_callback(
         auth_code=payload.code, 
         redirect_uri=payload.redirect_uri
     )
+
+app = FastAPI()
+app.include_router(router)
+
+uvicorn.run(app, host="0.0.0.0", port=8000 if __name__ == "__main__" else 8080)
