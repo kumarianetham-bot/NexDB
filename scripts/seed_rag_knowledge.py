@@ -1,0 +1,1 @@
+# Script to populate PgVector with DB rules
