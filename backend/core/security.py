@@ -25,10 +25,12 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login", auto_error=False)
 # 🛡️ 1. Initialisation Centralisée du Rate Limiting (SlowAPI + Redis Bridge)
 # ==============================================================================
 # Partage l'état de limitation des requêtes sur la base Redis n°1 pour l'ensemble des workers Docker
+_redis_auth_segment = f":{settings.REDIS_PASSWORD}@" if settings.REDIS_PASSWORD else ""
+
 limiter = Limiter(
     key_func=get_remote_address,
-    storage_uri=f"redis://:{settings.REDIS_PASSWORD}@{settings.REDIS_HOST}:{settings.REDIS_PORT}/1",
-    enabled=settings.ENV != "testing"  # Désactivé automatiquement lors des suites de tests automatisés
+    storage_uri=f"redis://{_redis_auth_segment}{settings.REDIS_HOST}:{settings.REDIS_PORT}/1",
+    enabled=settings.ENV != "testing"
 )
 
 

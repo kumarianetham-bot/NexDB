@@ -42,10 +42,14 @@ class AIClient:
 
     def __init__(self) -> None:
         settings = get_settings()
-        self._client = AsyncOpenAI(
-            api_key=settings.OPENAI_API_KEY,
-            timeout=settings.AI_REQUEST_TIMEOUT_SECONDS,
-        )
+        client_kwargs = {
+            "api_key": settings.OPENAI_API_KEY,
+            "timeout": settings.AI_REQUEST_TIMEOUT_SECONDS,
+        }
+        if settings.AI_BASE_URL:
+            client_kwargs["base_url"] = settings.AI_BASE_URL
+
+        self._client = AsyncOpenAI(**client_kwargs)
         self._model = settings.OPENAI_MODEL
         self._embedding_model = settings.OPENAI_EMBEDDING_MODEL
         self._max_retries = settings.AI_MAX_RETRIES

@@ -9,6 +9,7 @@ from core.security import limiter
 
 from modules.debs import schemas as debs_schemas
 from modules.debs import repository as debs_repo
+from modules.debs import sql_executor
 
 from modules.debs.services import DebsEditorService
 
@@ -205,3 +206,24 @@ async def sync_from_react_flow_canvas(
         json_schema_input=payload.json_schema,
         sql_ddl_url=payload.sql_ddl_url
     )
+
+
+@router.post(
+    "/{id}/execute",
+    response_model=debs_schemas.ExecuteSqlResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Execute sandboxed SQL inside a Deb-specific database schema"
+)
+async def execute_deb_sql(
+    id: int,
+    payload: debs_schemas.ExecuteSqlRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id)
+):
+    """Runs SQL inside the Deb sandbox schema after validating workspace ownership."""
+    await DebsEditorService.get_workspace_by_id(db, debid=id, user_id=current_user_id)
+    try:
+        await sql_executor.ensure_sandbox_schema(db, id)
+        return await sql_executor.execute_sql(db, id, payload.sql)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

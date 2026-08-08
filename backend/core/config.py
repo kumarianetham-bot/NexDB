@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str = Field(...)
     OPENAI_MODEL: str = Field(default="gpt-4o")
     OPENAI_EMBEDDING_MODEL: str = Field(default="text-embedding-3-small")
+    AI_BASE_URL: str = Field(default="")
     AI_REQUEST_TIMEOUT_SECONDS: int = Field(default=30)
     AI_MAX_RETRIES: int = Field(default=3)
 

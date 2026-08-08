@@ -6,6 +6,8 @@ from shared.ai.client import AIClient, get_ai_client
 from modules.ai_review.repository import AIAnalysisRepository
 from modules.ai_review.services import AIReviewService
 from modules.ai_review.schemas import (
+    ChatRequest,
+    ChatResponse,
     DetectVulnerabilityRequest,
     DetectVulnerabilityResponse,
     ExplainSqlRequest,
@@ -14,8 +16,12 @@ from modules.ai_review.schemas import (
     FixSqlResponse,
     GenerateSqlRequest,
     GenerateSqlResponse,
+    NormalizeRequest,
+    NormalizeResponse,
     ReviewSqlRequest,
     ReviewSqlResponse,
+    SuggestIndexRequest,
+    SuggestIndexResponse,
 )
 
 router = APIRouter(prefix="/ai", tags=["ai_review"])
@@ -59,6 +65,30 @@ async def fix_sql_endpoint(
     service: AIReviewService = Depends(get_ai_review_service),
 ):
     return await service.fix(payload.sql, payload.error_message)
+
+
+@router.post("/chat", response_model=ChatResponse)
+async def chat_endpoint(
+    payload: ChatRequest,
+    service: AIReviewService = Depends(get_ai_review_service),
+):
+    return await service.chat(payload)
+
+
+@router.post("/suggest-index", response_model=SuggestIndexResponse)
+async def suggest_index_endpoint(
+    payload: SuggestIndexRequest,
+    service: AIReviewService = Depends(get_ai_review_service),
+):
+    return await service.suggest_index(payload.sql, payload.schema_context)
+
+
+@router.post("/normalize", response_model=NormalizeResponse)
+async def normalize_endpoint(
+    payload: NormalizeRequest,
+    service: AIReviewService = Depends(get_ai_review_service),
+):
+    return await service.normalize(payload.schema_context)
 
 
 @router.post("/detect-vulnerability", response_model=DetectVulnerabilityResponse)

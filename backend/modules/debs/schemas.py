@@ -101,3 +101,14 @@ class DebInternalContext(BaseModel):
     sql_ddl_url: str
     json_schema: str
     current_health_score: int
+
+
+class ExecuteSqlRequest(BaseModel):
+    sql: str = Field(..., min_length=1)
+
+
+class ExecuteSqlResponse(BaseModel):
+    columns: list[str]
+    rows: list[dict]
+    row_count: int
+    message: str | None

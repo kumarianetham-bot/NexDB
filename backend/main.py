@@ -5,27 +5,25 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
-# Core Infrastructure Imports (Squad A Foundations)
+
 from core.config import settings
 from core.database import async_engine, Base
 from core.redis import redis_manager
 from core.security import limiter
 from core.exceptions import register_exception_handlers
 
-# Domain Modules Routing Architecture (Squad A & B Unified Bridge)
+
 from modules.auth.router import router as auth_router
 from modules.debs.router import router as debs_router
 from modules.collaboration.router import router as collaboration_router
 from modules.ai_review.router import router as ai_review_router
 
-# Model imports — required so each table registers with Base.metadata before
-# create_all() runs below. Not directly used elsewhere in this file, but the
-# import itself has the necessary side effect.
-import modules.auth.models          # noqa: F401
-import modules.debs.models          # noqa: F401
-import modules.ai_review.models     # noqa: F401
-import modules.collaboration.models # noqa: F401
- #import shared.rag.models            # noqa: F401
+
+import modules.auth.models          
+import modules.debs.models          
+import modules.ai_review.models     
+import modules.collaboration.models 
+import shared.rag.models            
 
 # Configure centralized root logging format matching standard system audits
 logging.basicConfig(

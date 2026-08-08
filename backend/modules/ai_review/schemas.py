@@ -58,6 +58,52 @@ class FixSqlResponse(BaseModel):
     explanation: str
 
 
+class SuggestedIndex(BaseModel):
+    table: str
+    columns: list[str]
+    reason: str
+    estimated_impact: Literal["low", "medium", "high"]
+
+
+class SuggestIndexRequest(BaseModel):
+    sql: str = Field(..., min_length=1)
+    schema_context: str | None = None
+
+
+class SuggestIndexResponse(BaseModel):
+    suggested_indexes: list[SuggestedIndex]
+
+
+class NormalizeViolation(BaseModel):
+    table: str
+    issue: str
+    suggestion: str
+
+
+class NormalizeRequest(BaseModel):
+    schema_context: str = Field(..., min_length=1)
+
+
+class NormalizeResponse(BaseModel):
+    current_normal_form: str
+    violations: list[NormalizeViolation]
+
+
+class ChatMessageIn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1)
+    history: list[ChatMessageIn] = Field(default_factory=list)
+    deb_id: str | None = None
+
+
+class ChatResponse(BaseModel):
+    reply: str
+
+
 class VulnerabilityFinding(BaseModel):
     severity: Literal["low", "medium", "high", "critical"]
     type: str
