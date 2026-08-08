@@ -1,48 +1,57 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useState, useEffect } from "react";
+import { authApi } from "../lib/api/auth";
 
 const AuthContext = createContext(null);
 
-const ACCOUNT_KEY = "nexdb_account";
-const SESSION_KEY = "nexdb_authenticated";
-
-function readAccount() {
-  try {
-    const raw = localStorage.getItem(ACCOUNT_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
 export function AuthProvider({ children }) {
-  const [account, setAccount] = useState(() => readAccount());
-  const [isAuthenticated, setIsAuthenticated] = useState(
-    () => localStorage.getItem(SESSION_KEY) === "true"
-  );
+  const [user, setUser] = useState(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [loading, setLoading] = useState(true);
 
-  const signup = ({ name, email }) => {
-    const newAccount = { name, email };
-    localStorage.setItem(ACCOUNT_KEY, JSON.stringify(newAccount));
-    // Deliberately does NOT log the person in — they created an account, now they sign in with it.
-    localStorage.setItem(SESSION_KEY, "false");
-    setAccount(newAccount);
-    setIsAuthenticated(false);
+  // Check if user is already logged in when the app starts
+  useEffect(() => {
+    const token = localStorage.getItem("access_token");
+    if (token) {
+      setIsAuthenticated(true);
+      // Optional: you can later call /auth/me to get the real user data
+    }
+    setLoading(false);
+  }, []);
+
+  const login = async ({ email_or_username, password }) => {
+    const data = await authApi.login({ email_or_username, password });
+    localStorage.setItem("access_token", data.access_token);
+    setIsAuthenticated(true);
+    return data;
   };
 
-  const login = () => {
-    localStorage.setItem(SESSION_KEY, "true");
-    setIsAuthenticated(true);
+  const register = async ({ email, username, full_name, password }) => {
+    const userData = await authApi.register({
+      email,
+      username,
+      full_name,
+      password,
+    });
+    return userData;
   };
 
   const logout = () => {
-    localStorage.setItem(SESSION_KEY, "false");
+    localStorage.removeItem("access_token");
+    setUser(null);
     setIsAuthenticated(false);
   };
 
-  const hasAccount = () => !!account;
-
   return (
-    <AuthContext.Provider value={{ account, isAuthenticated, signup, login, logout, hasAccount }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        isAuthenticated,
+        loading,
+        login,
+        register,
+        logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

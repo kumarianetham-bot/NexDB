@@ -9,36 +9,59 @@ export default function Login() {
   const { t, lang, toggleLang } = useLang();
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, hasAccount } = useAuth();
+  const { login } = useAuth();
+
+  const [emailOrUsername, setEmailOrUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [needsAccount, setNeedsAccount] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-
-    // Enforce "create an account first" — if nobody has signed up yet on this device,
-    // don't let the form pretend to succeed.
-    if (!hasAccount()) {
-      setNeedsAccount(true);
-      return;
-    }
-    setNeedsAccount(false);
+    setError("");
     setLoading(true);
-    setTimeout(() => {
-      login();
+
+    try {
+      // Matches auth_schemas.UserLogin payload schema
+      await login({
+        email_or_username: emailOrUsername.trim(),
+        password: password,
+      });
+
       const dest = location.state?.from || "/dashboard";
       navigate(dest, { replace: true });
-    }, 450);
+    } catch (err) {
+      setError(err.message || "Login failed. Please check your credentials.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = () => {
+    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+    const redirectUri = `${window.location.origin}/auth/google/callback`;
+
+    if (!clientId) {
+      setError("Google OAuth client ID is not configured.");
+      return;
+    }
+
+    const targetUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(
+      redirectUri
+    )}&response_type=code&scope=openid%20email%20profile&access_type=offline&prompt=consent`;
+
+    window.location.href = targetUrl;
   };
 
   return (
     <div className="min-h-screen w-full flex bg-base-bg text-ink-hi overflow-hidden">
-      {/* left: sign in */}
+      {/* Left Column: Sign In Form */}
       <div className="w-full lg:w-[440px] shrink-0 flex flex-col px-10 py-8 relative z-10">
         <div className="flex items-center justify-between animate-fade-in-up" style={{ animationDelay: "0ms" }}>
           <Logo size={26} />
           <button
+            type="button"
             onClick={toggleLang}
             className="text-xs font-mono text-ink-dim border border-base-border rounded-md px-2 py-1 hover:text-ink-hi hover:border-signal/50 hover:scale-105 active:scale-95 transition"
           >
@@ -60,14 +83,16 @@ export default function Login() {
               Account created — sign in below to continue.
             </div>
           )}
-          {needsAccount && (
+
+          {error && (
             <div className="mt-4 text-sm text-amber bg-amber/10 border border-amber/30 rounded-lg px-3 py-2 animate-shake">
-              No account found on this device yet.{" "}
-              <Link to="/signup" className="underline font-medium">Create one first</Link>.
+              {error}
             </div>
           )}
 
           <button
+            type="button"
+            onClick={handleGoogleLogin}
             className="mt-7 w-full flex items-center justify-center gap-2 border border-base-border rounded-lg py-2.5 text-sm font-medium hover:border-signal/50 hover:bg-base-surface2 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all animate-fade-in-up"
             style={{ animationDelay: "180ms" }}
           >
@@ -90,12 +115,15 @@ export default function Login() {
             <div className="animate-fade-in-up" style={{ animationDelay: "260ms" }}>
               <label className="text-xs text-ink-dim uppercase tracking-wide">{t.login.email}</label>
               <input
-                type="email"
+                type="text"
                 required
-                placeholder="you@company.com"
+                value={emailOrUsername}
+                onChange={(e) => setEmailOrUsername(e.target.value)}
+                placeholder="email or username"
                 className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200 placeholder:text-ink-dim/60"
               />
             </div>
+
             <div className="animate-fade-in-up" style={{ animationDelay: "310ms" }}>
               <div className="flex items-center justify-between">
                 <label className="text-xs text-ink-dim uppercase tracking-wide">{t.login.password}</label>
@@ -105,6 +133,8 @@ export default function Login() {
                 <input
                   type={showPw ? "text" : "password"}
                   required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   className="w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
                 />
@@ -130,7 +160,7 @@ export default function Login() {
                 <span className="w-4 h-4 rounded-full border-2 border-[#050709]/30 border-t-[#050709] animate-spin" />
               ) : (
                 <>
-                  {t.login.signIn} <ArrowRight size={16} className="transition-transform group-hover:translate-x-0.5" />
+                  {t.login.signIn} <ArrowRight size={16} />
                 </>
               )}
             </button>
@@ -149,9 +179,8 @@ export default function Login() {
         </p>
       </div>
 
-      {/* right: hero */}
+      {/* Right Column: Hero Visuals */}
       <div className="hidden lg:flex flex-1 relative nexdb-grid-bg border-l border-base-border overflow-hidden">
-        {/* floating gradient blobs — slow, ambient motion behind the glass cards */}
         <div className="absolute -top-24 -right-16 w-96 h-96 rounded-full bg-signal/20 blur-3xl animate-blob" />
         <div className="absolute bottom-0 left-0 w-80 h-80 rounded-full bg-structure/20 blur-3xl animate-blob-slow" />
         <div className="absolute inset-0 bg-gradient-to-br from-signal/10 via-transparent to-structure/10" />
