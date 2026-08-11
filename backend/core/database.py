@@ -3,6 +3,7 @@ from typing import AsyncGenerator
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import DeclarativeBase
 from core.config import settings
+import json
 
 # Setup isolated logger instead of using print statements or standard stdout
 logger = logging.getLogger("nexdb.infra.database")
@@ -26,7 +27,7 @@ async_engine = create_async_engine(
 
     # --- Performance Optimization Execution Flags ---
     # Prepared statements are cached globally by asyncpg, accelerating repetitive ORM executions
-    json_serializer=lambda obj: obj,      # Bypasses double serialization overhead for native JSONB operations
+    json_serializer=json.dumps,    # Bypasses double serialization overhead for native JSONB operations
 )
 
 # 3. Asynchronous Session Factory Definition
