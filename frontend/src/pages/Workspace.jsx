@@ -31,6 +31,22 @@ CREATE TABLE example (
 );
 `;
 
+// Local safety net: the backend's real SQL-content storage isn't fully wired up yet (no
+// CLOUDINARY_URL configured, so sql_ddl_url never becomes a fetchable link) — meaning a
+// page refresh currently loses typed work. This caches every keystroke to the browser
+// immediately (synchronous, no debounce) per Deb, so a refresh never loses anything even
+// while the backend catches up. Remove this once the real content round-trip is confirmed
+// working end-to-end.
+const draftKey = (id) => `nexdb_deb_draft_${id}`;
+const readDraft = (id) => localStorage.getItem(draftKey(id));
+const writeDraft = (id, code) => {
+  try {
+    localStorage.setItem(draftKey(id), code);
+  } catch {
+    /* ignore quota errors */
+  }
+};
+
 const AUTOSAVE_DELAY_MS = 1500;
 
 export default function Workspace() {
@@ -78,10 +94,19 @@ export default function Workspace() {
         if (cancelled) return;
         setDeb(data);
 
-        // The API only stores a pointer (sql_ddl_url) to where the raw SQL text actually
-        // lives (e.g. cloud storage), not the text itself in this response. We try to fetch
-        // it if it looks like a real URL; otherwise (new/unsynced Deb) start from a blank
-        // template. If the fetch fails (e.g. CORS on the storage host), we fall back too.
+        // Local draft wins if we have one — the backend's real SQL-content storage isn't
+        // fully wired up yet, so this is the only reliably persisted copy right now.
+        const draft = readDraft(debId);
+        if (draft !== null) {
+          setCode(draft);
+          setLoadState("ready");
+          return;
+        }
+
+        // No local draft (e.g. first time opening this Deb on this device/browser) — try
+        // the backend's stored content if it looks like a real, fetchable URL; otherwise
+        // start from a blank template. If the fetch fails (e.g. CORS on the storage host),
+        // we fall back too.
         let initialCode = blankTemplate(data.title);
         if (data.sql_ddl_url && /^https?:\/\//.test(data.sql_ddl_url)) {
           try {
@@ -105,6 +130,13 @@ export default function Workspace() {
     })();
     return () => { cancelled = true; };
   }, [debId]);
+
+  // Cache to the browser on every change, immediately — this is what actually protects
+  // against losing work on refresh (the debounced backend autosave below is best-effort).
+  useEffect(() => {
+    if (loadState !== "ready") return;
+    writeDraft(debId, code);
+  }, [code, debId, loadState]);
 
   // Autosave: push the latest SQL to the backend a beat after typing stops, rather than on
   // every keystroke.
