@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
+from sqlalchemy import text
 
 
 from core.config import settings
@@ -52,6 +53,8 @@ async def lifespan(app: FastAPI):
     # NOTE: does not alter existing tables — use Alembic migrations for schema
     # changes later (e.g. adding a column to an existing table).
     async with async_engine.begin() as conn:
+        # Ensure the pgvector extension exists before creating tables that use VECTOR columns
+        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
     logger.info("Database tables verified/created.")
 
