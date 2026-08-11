@@ -1,8 +1,8 @@
 import logging
 from typing import Dict, Any, Optional, List
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from modules.debs.models import Debs, DebVisibility
+from modules.debs import repository as debs_repo
 
 logger = logging.getLogger("nexdb.modules.debs.reader")
 
@@ -37,9 +37,7 @@ class DebsPublicReader:
         """
         Fetches a workspace record utilizing the current shared request transaction stream.
         """
-        stmt = select(Debs).where(Debs.debid == debid)
-        result = await db.execute(stmt)
-        deb_record = result.scalar_one_or_none()
+        deb_record = await debs_repo.get_deb_by_id(db, debid)
 
         if not deb_record:
             logger.warning(f"Shared read request failed. Deb ID {debid} not found.")
@@ -55,11 +53,9 @@ class DebsPublicReader:
         Specialized context provider optimized for the ai_review pipeline.
         Extracts structural payloads while riding on the existing database connection state.
         """
-        stmt = select(Debs).where(Debs.debid == debid, Debs.is_active == True)
-        result = await db.execute(stmt)
-        deb_record = result.scalar_one_or_none()
+        deb_record = await debs_repo.get_deb_by_id(db, debid)
 
-        if not deb_record:
+        if not deb_record or not deb_record.is_active:
             logger.warning(f"AI contextual lookup failed. Workspace {debid} is missing or inactive.")
             return None
 
@@ -80,9 +76,7 @@ class DebsPublicReader:
         Security verification utility built for live collaboration chat room handshakes.
         Shares the active transactional context to optimize pipeline evaluation response speeds.
         """
-        stmt = select(Debs).where(Debs.debid == debid)
-        result = await db.execute(stmt)
-        deb_record = result.scalar_one_or_none()
+        deb_record = await debs_repo.get_deb_by_id(db, debid)
 
         if not deb_record or not deb_record.is_active:
             return False
@@ -105,9 +99,6 @@ class DebsPublicReader:
         Retrieves a paginated list of public workspaces shared for the collaboration module.
         Transforms the raw database models into safe, decoupled dictionaries.
         """
-        # Lazy import inside the method to explicitly break circular dependency loops during startup routines
-        from modules.debs import repository as debs_repo
-
         # Call the existing database access logic
         db_records = await debs_repo.get_public_debs(db, limit=limit, offset=offset)
 

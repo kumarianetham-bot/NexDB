@@ -28,13 +28,15 @@ class CollaborationRepository:
         await self._session.refresh(comment)
         return comment
 
-    async def resolve_comment(self, comment_id: str) -> CommentModel | None:
+    async def resolve_comment(self, comment_id: str, resolved: bool, deb_id: str | None = None) -> CommentModel | None:
         stmt = select(CommentModel).where(CommentModel.id == comment_id)
+        if deb_id is not None:
+            stmt = stmt.where(CommentModel.deb_id == deb_id)
         rows = await self._session.execute(stmt)
         comment = rows.scalar_one_or_none()
         if comment is None:
             return None
-        comment.resolved = True
+        comment.resolved = resolved
         await self._session.commit()
         await self._session.refresh(comment)
         return comment

@@ -1,8 +1,8 @@
 import logging
-from typing import List, Dict, Any
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-from shared.rag.models import KnowledgeChunk
+from typing import Any
+
+from shared.ai.client import AIClient
+from shared.rag.repository import RagKnowledgeRepository
 
 # Isolate the logger framework specifically for vector highway diagnostic auditing
 logger = logging.getLogger("nexdb.shared.rag.retriever")
@@ -15,13 +15,22 @@ class VectorRetriever:
     Contains no AI business logic or prompt layouts to maintain low module coupling.
     """
 
-    @staticmethod
+    def __init__(self, repository: RagKnowledgeRepository, ai_client: AIClient):
+        self._repository = repository
+        self._ai_client = ai_client
+
+    async def retrieve_for_query(self, query: str, *, limit: int = 5) -> list[dict[str, Any]]:
+        if not query or not query.strip():
+            return []
+        query_embedding = await self._ai_client.embed(query.strip())
+        return await self.retrieve_relevant_rules(query_embedding=query_embedding, limit=limit)
+
     async def retrieve_relevant_rules(
-        db: AsyncSession, 
-        query_embedding: List[float], 
+        self,
+        query_embedding: list[float],
         limit: int = 5, 
         min_similarity: float = 0.70
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Executes a localized K-Nearest Neighbor (KNN) search inside PostgreSQL via pgvector.
         Uses Cosine Distance checking thresholds to filter out unrelated information chunks.
@@ -42,38 +51,11 @@ class VectorRetriever:
         max_distance = 1.0 - safe_similarity
 
         try:
-            # 1. Build the mathematical vector distance operation expression
-            # .cosine_distance() maps natively to the '<=>' pgvector index operator in PostgreSQL
-            distance_expression = KnowledgeChunk.embedding.cosine_distance(query_embedding)
-
-            # 2. Formulate the highly performant selection query statement
-            stmt = (
-                select(
-                    KnowledgeChunk.category,
-                    KnowledgeChunk.content,
-                    distance_expression.label("distance")
-                )
-                .where(distance_expression <= max_distance)
-                .order_by("distance")  # Closest vectors (shortest distance) float to the top
-                .limit(safe_limit)
+            retrieved_payloads = await self._repository.retrieve_relevant_rules(
+                query_embedding,
+                limit=safe_limit,
+                min_similarity=safe_similarity,
             )
-
-            # 3. Execute query statement inside the active shared async connection transaction stream
-            result = await db.execute(stmt)
-            rows = result.all()
-
-            # 4. Transform native tuple rows into clean, decoupled context payloads for Squad B skills
-            retrieved_payloads = []
-            for row in rows:
-                # Math conversion back to standard user-friendly similarity percentage score metric
-                similarity_score = 1.0 - float(row.distance)
-                
-                retrieved_payloads.append({
-                    "category": row.category,
-                    "content": row.content,
-                    "confidence_score": round(similarity_score, 4)
-                })
-
             logger.info(f"Vector Retrieval executed. Extracted {len(retrieved_payloads)} match chunks safely.")
             return retrieved_payloads
 

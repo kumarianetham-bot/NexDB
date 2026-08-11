@@ -112,3 +112,16 @@ class ExecuteSqlResponse(BaseModel):
     rows: list[dict]
     row_count: int
     message: str | None
+
+
+class CollaboratorInvite(BaseModel):
+    identifier: str = Field(..., min_length=1)
+    role: str = Field(default="viewer", max_length=20)
+
+
+class CollaboratorResponse(BaseModel):
+    user_id: int
+    username: str
+    full_name: str
+    role: str
+    invited_at: datetime

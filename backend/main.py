@@ -14,6 +14,7 @@ from core.exceptions import register_exception_handlers
 
 
 from modules.auth.router import router as auth_router
+from modules.users.router import router as users_router
 from modules.debs.router import router as debs_router
 from modules.collaboration.router import router as collaboration_router
 from modules.ai_review.router import router as ai_review_router
@@ -21,6 +22,7 @@ from modules.ai_review.router import router as ai_review_router
 
 import modules.auth.models          
 import modules.debs.models          
+import modules.debs.collaborator_models
 import modules.ai_review.models     
 import modules.collaboration.models 
 import shared.rag.models            
@@ -106,6 +108,7 @@ register_exception_handlers(app)
 
 # Explicit application route registration
 app.include_router(auth_router)
+app.include_router(users_router)
 app.include_router(debs_router)
 app.include_router(collaboration_router)
 app.include_router(ai_review_router)

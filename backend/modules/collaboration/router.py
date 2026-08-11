@@ -1,9 +1,17 @@
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
+from core.security import get_current_user_id
 from modules.collaboration.repository import CollaborationRepository
-from modules.collaboration.schemas import ChatMessageRequest, ChatMessageResponse, CommentRequest, CommentResponse
+from modules.collaboration.schemas import (
+    ChatMessageRequest,
+    ChatMessageResponse,
+    CommentRequest,
+    CommentResponse,
+    ResolveCommentRequest,
+)
 from modules.collaboration.services import CollaborationService
 
 router = APIRouter(prefix="/collaboration", tags=["collaboration"])
@@ -47,6 +55,20 @@ async def create_comment_for_deb(
         content=payload.content,
         target_line=payload.target_line,
     )
+
+
+@router.patch("/debs/{deb_id}/comments/{comment_id}", response_model=CommentResponse)
+async def resolve_comment_for_deb(
+    deb_id: str,
+    comment_id: str,
+    payload: ResolveCommentRequest,
+    service: CollaborationService = Depends(get_collaboration_service),
+    current_user_id: int = Depends(get_current_user_id),
+):
+    comment = await service.resolve_comment(deb_id=deb_id, comment_id=comment_id, resolved=payload.resolved)
+    if not comment:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Comment not found")
+    return jsonable_encoder(comment)
 
 
 @router.websocket("/ws/deb/{deb_id}")

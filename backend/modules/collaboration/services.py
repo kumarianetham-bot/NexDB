@@ -20,8 +20,8 @@ class CollaborationService:
             target_line=target_line,
         )
 
-    async def resolve_comment(self, comment_id: str):
-        return await self._repository.resolve_comment(comment_id)
+    async def resolve_comment(self, *, deb_id: str, comment_id: str, resolved: bool):
+        return await self._repository.resolve_comment(comment_id, resolved, deb_id=deb_id)
 
     async def get_comments(self, deb_id: str):
         return await self._repository.get_comments_for_deb(deb_id)

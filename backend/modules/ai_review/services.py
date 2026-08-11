@@ -26,12 +26,19 @@ from modules.ai_review.skills.generate import generate_sql
 from modules.ai_review.skills.normalize import recommend_normalization
 from modules.ai_review.skills.review import review_sql
 from modules.ai_review.skills.suggest_index import suggest_indexes
+from shared.rag.retriever import VectorRetriever
 
 
 class AIReviewService:
-    def __init__(self, ai_client: AIClient, repository: AIAnalysisRepository):
+    def __init__(
+        self,
+        ai_client: AIClient,
+        repository: AIAnalysisRepository,
+        retriever: VectorRetriever | None = None,
+    ):
         self._ai_client = ai_client
         self._repository = repository
+        self._retriever = retriever
 
     async def explain(self, sql: str, deb_id: str | None = None) -> ExplainSqlResponse:
         result = await explain_sql(self._ai_client, sql)
@@ -61,7 +68,7 @@ class AIReviewService:
         return result
 
     async def chat(self, request: ChatRequest) -> ChatResponse:
-        result = await chat_with_ai(self._ai_client, request)
+        result = await chat_with_ai(self._ai_client, self._retriever, request)
         if request.deb_id:
             await self._repository.save_result(deb_id=request.deb_id, skill="chat", result=result.model_dump())
         return result

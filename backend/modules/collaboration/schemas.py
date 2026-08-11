@@ -31,3 +31,7 @@ class CommentResponse(BaseModel):
     content: str
     resolved: bool
     created_at: datetime
+
+
+class ResolveCommentRequest(BaseModel):
+    resolved: bool = True

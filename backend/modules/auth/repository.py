@@ -57,6 +57,30 @@ async def create_user(db: AsyncSession, email: str, username: str, full_name: st
     return new_user
 
 
+async def update_user(
+    db: AsyncSession,
+    userid: int,
+    *,
+    full_name: str | None = None,
+    bio: str | None = None,
+    avatar_url: str | None = None,
+    hashed_password: str | None = None,
+) -> User | None:
+    user = await get_user_by_id(db, userid)
+    if not user:
+        return None
+    if full_name is not None:
+        user.full_name = full_name
+    if bio is not None:
+        user.bio = bio
+    if avatar_url is not None:
+        user.avatar_url = avatar_url
+    if hashed_password is not None:
+        user.hashed_password = hashed_password
+    await db.flush()
+    return user
+
+
 async def get_users(db: AsyncSession) -> list[User]:
     """
     Retrieves all registered User records from the database.

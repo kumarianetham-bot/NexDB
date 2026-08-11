@@ -1,6 +1,8 @@
 from typing import List, Optional
 from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
+from modules.auth.models import User
+from modules.debs.collaborator_models import DebCollaborator
 from modules.debs.models import Debs, DebVisibility
 
 
@@ -155,3 +157,89 @@ async def delete_deb(db: AsyncSession, debid: int) -> bool:
     await db.execute(stmt)
     await db.flush()
     return True
+
+
+async def add_collaborator(db: AsyncSession, debid: int, user_id: int, role: str = "viewer") -> DebCollaborator:
+    existing = await is_collaborator(db, debid=debid, user_id=user_id)
+    if existing:
+        stmt = select(DebCollaborator).where(
+            DebCollaborator.debid == debid,
+            DebCollaborator.user_id == user_id,
+        )
+        result = await db.execute(stmt)
+        collaborator = result.scalar_one()
+        collaborator.role = role
+        await db.flush()
+        return collaborator
+
+    collaborator = DebCollaborator(debid=debid, user_id=user_id, role=role)
+    db.add(collaborator)
+    await db.flush()
+    return collaborator
+
+
+async def get_collaborators_for_deb(db: AsyncSession, debid: int) -> list[dict]:
+    stmt = (
+        select(DebCollaborator, User)
+        .join(User, User.userid == DebCollaborator.user_id)
+        .where(DebCollaborator.debid == debid)
+        .order_by(DebCollaborator.invited_at.asc())
+    )
+    result = await db.execute(stmt)
+    return [
+        {
+            "user_id": user.userid,
+            "username": user.username,
+            "full_name": user.full_name,
+            "role": collaborator.role,
+            "invited_at": collaborator.invited_at,
+        }
+        for collaborator, user in result.all()
+    ]
+
+
+async def remove_collaborator(db: AsyncSession, debid: int, user_id: int) -> bool:
+    stmt = delete(DebCollaborator).where(
+        DebCollaborator.debid == debid,
+        DebCollaborator.user_id == user_id,
+    )
+    result = await db.execute(stmt)
+    await db.flush()
+    return result.rowcount > 0
+
+
+async def is_collaborator(db: AsyncSession, debid: int, user_id: int) -> bool:
+    stmt = select(DebCollaborator).where(
+        DebCollaborator.debid == debid,
+        DebCollaborator.user_id == user_id,
+    )
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none() is not None
+
+
+async def fork_deb(db: AsyncSession, source_deb_id: int, new_owner_id: int) -> Debs | None:
+    source = await get_deb_by_id(db, source_deb_id)
+    if not source or not source.is_active:
+        return None
+
+    can_fork = (
+        source.visibility == DebVisibility.PUBLIC
+        or source.owner_id == new_owner_id
+        or await is_collaborator(db, debid=source_deb_id, user_id=new_owner_id)
+    )
+    if not can_fork:
+        raise PermissionError("You do not have permission to fork this workspace")
+
+    forked_deb = Debs(
+        owner_id=new_owner_id,
+        title=f"{source.title} (fork)",
+        description=source.description,
+        visibility=DebVisibility.PRIVATE,
+        sql_ddl_url=source.sql_ddl_url,
+        json_schema=source.json_schema,
+        health_score=100,
+        is_active=True,
+    )
+    db.add(forked_deb)
+    await db.flush()
+    return forked_deb

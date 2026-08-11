@@ -1,6 +1,7 @@
 # Auth business logic
 
 import logging
+import secrets
 from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +10,7 @@ from authlib.integrations.httpx_client import AsyncOAuth2Client
 import jwt
 
 from core.config import settings
+from core.redis import redis_manager
 from modules.auth import schemas as auth_schemas
 from modules.auth import repository as auth_repo
 
@@ -17,6 +19,9 @@ logger = logging.getLogger("nexdb.auth.services")
 
 # Password hashing context configuration (Bcrypt)
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+PASSWORD_RESET_TTL_SECONDS = 15 * 60
+PASSWORD_RESET_MESSAGE = "If an account exists for that email, password reset instructions have been generated."
 
 
 def hash_password(password: str) -> str:
@@ -198,10 +203,8 @@ async def authenticate_google_user(db: AsyncSession, auth_code: str, redirect_ur
             hashed_password=placeholder_hash
         )
 
-        # Manually link the third-party avatar provided during creation
-        user.avatar_url = avatar_url
-        db.add(user)
-        await db.flush()
+        # Manually link the third-party avatar provided during creation through the repository boundary.
+        await auth_repo.update_user(db, userid=user.userid, avatar_url=avatar_url)
         logger.info(f"Dynamically provisioned new local database account via Google SSO. User ID: {user.userid}")
 
     if not user.is_active:
@@ -223,3 +226,36 @@ async def authenticate_google_user(db: AsyncSession, auth_code: str, redirect_ur
         "access_token": access_token,
         "token_type": "bearer"
     }
+
+
+async def request_password_reset(db: AsyncSession, email: str) -> dict:
+    token = secrets.token_urlsafe(32)
+    user = await auth_repo.get_user_by_email(db, email=email)
+
+    if user:
+        redis_key = f"pwreset:{token}"
+        await redis_manager.client.setex(redis_key, PASSWORD_RESET_TTL_SECONDS, str(user.userid))
+
+    # DEV-ONLY: return the token directly until an email service exists. Do not ship this behavior.
+    logger.warning("Temporary dev-only password reset token returned directly in API response.")
+    return {
+        "message": PASSWORD_RESET_MESSAGE,
+        "reset_token": token,
+    }
+
+
+async def reset_password(db: AsyncSession, reset_token: str, new_password: str) -> dict:
+    redis_key = f"pwreset:{reset_token}"
+    user_id = await redis_manager.client.get(redis_key)
+    if not user_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reset token is invalid or expired")
+
+    secure_password_hash = hash_password(new_password)
+    user = await auth_repo.update_user(db, userid=int(user_id), hashed_password=secure_password_hash)
+    if not user:
+        await redis_manager.client.delete(redis_key)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reset token is invalid or expired")
+
+    await redis_manager.client.delete(redis_key)
+    # Known limitation: existing JWTs are stateless and remain valid until their normal expiration.
+    return {"message": "Password reset successfully."}

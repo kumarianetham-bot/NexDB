@@ -38,27 +38,30 @@ async def execute_sql(session: AsyncSession, deb_id: int, sql: str) -> dict:
     if not statements:
         raise ValueError("No SQL statements provided.")
 
+    for statement in statements:
+        upper_statement = statement.upper()
+        for forbidden in FORBIDDEN_SQL_PATTERNS:
+            if forbidden in upper_statement:
+                raise ValueError(f"Forbidden SQL pattern detected: {forbidden}")
+
     try:
         await session.execute(text(f"SET search_path TO {schema_name}"))
 
         last_result = None
         for statement in statements:
-            upper_statement = statement.upper()
-            for forbidden in FORBIDDEN_SQL_PATTERNS:
-                if forbidden in upper_statement:
-                    raise ValueError(f"Forbidden SQL pattern detected: {forbidden}")
-
             last_result = await session.execute(text(statement))
 
         if last_result is not None and last_result.returns_rows:
             rows = last_result.fetchall()
+            await session.commit()
             return {
                 "columns": list(last_result.keys()),
-                "rows": [dict(row) for row in rows],
+                "rows": [dict(row._mapping) for row in rows],
                 "row_count": len(rows),
                 "message": None,
             }
 
+        await session.commit()
         return {
             "columns": [],
             "rows": [],

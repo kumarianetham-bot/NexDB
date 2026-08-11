@@ -32,6 +32,7 @@ class UserRespond(UserBase):
     full_name: str = Field(..., description="Display name, spaces allowed")
     email: EmailStr
     avatar_url: str = Field("", description="Cloudinary media source locator")
+    bio: str = Field("", max_length=500)
     is_active: bool = Field(True)
     created_at: datetime = Field(..., alias="created_at") # Fixes typo 'creat_at'
     updated_at: datetime = Field(..., alias="updated_at") # Fixes typo 'update_at'
@@ -54,3 +55,21 @@ class GoogleAuthCallbackPayload(BaseModel):
 
     code: str = Field(..., description="The authorization code string issued by Google's client screen")
     redirect_uri: str = Field(..., description="The matching callback configuration URI bound during initialization")
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ForgotPasswordResponse(BaseModel):
+    """
+    TODO: remove reset_token from this response once real email sending exists.
+    Returning it directly is a temporary local-development behavior only.
+    """
+    message: str
+    reset_token: str
+
+
+class ResetPasswordRequest(BaseModel):
+    reset_token: str
+    new_password: str = Field(..., min_length=8)

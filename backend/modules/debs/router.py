@@ -1,12 +1,14 @@
 # Debs router endpoints
 
 from fastapi import APIRouter, Depends, Request, status, HTTPException
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Dict, Any
 
 from core.database import get_db
-from core.security import limiter
+from core.security import get_current_user_id, limiter
 
+from modules.auth import repository as auth_repo
 from modules.debs import schemas as debs_schemas
 from modules.debs import repository as debs_repo
 from modules.debs import sql_executor
@@ -21,15 +23,6 @@ router = APIRouter(
         status.HTTP_429_TOO_MANY_REQUESTS: {"description": "Rate limit exceeded"}
     },
 )
-
-
-async def get_current_user_id() -> int:
-    """
-    Dependency mock simulating JWT decoding to enforce ownership boundaries.
-    Replace this with your centralized security decoder from core/security.py.
-    """
-    return 1  # Simulated User ID for Squad A workflow validation
-
 
 
 @router.post(
@@ -224,6 +217,108 @@ async def execute_deb_sql(
     await DebsEditorService.get_workspace_by_id(db, debid=id, user_id=current_user_id)
     try:
         await sql_executor.ensure_sandbox_schema(db, id)
-        return await sql_executor.execute_sql(db, id, payload.sql)
-    except ValueError as exc:
+        result = await sql_executor.execute_sql(db, id, payload.sql)
+        return jsonable_encoder(result)
+    except Exception as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post(
+    "/{id}/collaborators",
+    response_model=debs_schemas.CollaboratorResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Invite a user to collaborate on a Deb workspace",
+)
+async def invite_collaborator(
+    id: int,
+    payload: debs_schemas.CollaboratorInvite,
+    db: AsyncSession = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id),
+):
+    deb = await debs_repo.get_deb_by_id(db, id)
+    if not deb or not deb.is_active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    if deb.owner_id != current_user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the owner can invite collaborators")
+
+    invited_user = await auth_repo.get_user_by_email_or_username(db, identifier=payload.identifier)
+    if not invited_user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invited user not found")
+
+    collaborator = await debs_repo.add_collaborator(
+        db,
+        debid=id,
+        user_id=invited_user.userid,
+        role=payload.role,
+    )
+    return jsonable_encoder({
+        "user_id": invited_user.userid,
+        "username": invited_user.username,
+        "full_name": invited_user.full_name,
+        "role": collaborator.role,
+        "invited_at": collaborator.invited_at,
+    })
+
+
+@router.get(
+    "/{id}/collaborators",
+    response_model=List[debs_schemas.CollaboratorResponse],
+    status_code=status.HTTP_200_OK,
+    summary="List collaborators for a Deb workspace",
+)
+async def list_collaborators(
+    id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id),
+):
+    deb = await debs_repo.get_deb_by_id(db, id)
+    if not deb or not deb.is_active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    if deb.owner_id != current_user_id and not await debs_repo.is_collaborator(db, debid=id, user_id=current_user_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to this workspace")
+
+    collaborators = await debs_repo.get_collaborators_for_deb(db, debid=id)
+    return jsonable_encoder(collaborators)
+
+
+@router.delete(
+    "/{id}/collaborators/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove a collaborator from a Deb workspace",
+)
+async def delete_collaborator(
+    id: int,
+    user_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id),
+):
+    deb = await debs_repo.get_deb_by_id(db, id)
+    if not deb or not deb.is_active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    if deb.owner_id != current_user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the owner can remove collaborators")
+
+    removed = await debs_repo.remove_collaborator(db, debid=id, user_id=user_id)
+    if not removed:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collaborator not found")
+    return None
+
+
+@router.post(
+    "/{id}/fork",
+    response_model=debs_schemas.DebResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Fork a public or shared Deb workspace",
+)
+async def fork_workspace(
+    id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user_id: int = Depends(get_current_user_id),
+):
+    try:
+        forked_deb = await debs_repo.fork_deb(db, source_deb_id=id, new_owner_id=current_user_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    if not forked_deb:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    return forked_deb

@@ -5,6 +5,8 @@ from core.database import get_session
 from shared.ai.client import AIClient, get_ai_client
 from modules.ai_review.repository import AIAnalysisRepository
 from modules.ai_review.services import AIReviewService
+from shared.rag.repository import RagKnowledgeRepository
+from shared.rag.retriever import VectorRetriever
 from modules.ai_review.schemas import (
     ChatRequest,
     ChatResponse,
@@ -32,7 +34,9 @@ def get_ai_review_service(
     ai_client: AIClient = Depends(get_ai_client),
 ) -> AIReviewService:
     repository = AIAnalysisRepository(session)
-    return AIReviewService(ai_client, repository)
+    rag_repository = RagKnowledgeRepository(session)
+    retriever = VectorRetriever(rag_repository, ai_client)
+    return AIReviewService(ai_client, repository, retriever)
 
 
 @router.post("/explain", response_model=ExplainSqlResponse)
