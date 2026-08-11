@@ -1,35 +1,36 @@
 import { useState } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
-import { Eye, EyeOff, ArrowRight, Activity, ShieldCheck, CheckCircle2 } from "lucide-react";
+import { Eye, EyeOff, ArrowRight, Activity, ShieldCheck, CheckCircle2, AlertCircle } from "lucide-react";
 import Logo from "../components/Logo";
 import { useLang } from "../i18n/LanguageContext";
 import { useAuth } from "../context/AuthContext";
+import { ApiError } from "../api/client";
+import { buildGoogleAuthUrl } from "../config/google";
 
 export default function Login() {
   const { t, lang, toggleLang } = useLang();
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, hasAccount } = useAuth();
+  const { login } = useAuth();
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [needsAccount, setNeedsAccount] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleSubmit = (e) => {
+  const [emailOrUsername, setEmailOrUsername] = useState("");
+  const [password, setPassword] = useState("");
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-
-    // Enforce "create an account first" — if nobody has signed up yet on this device,
-    // don't let the form pretend to succeed.
-    if (!hasAccount()) {
-      setNeedsAccount(true);
-      return;
-    }
-    setNeedsAccount(false);
+    setError("");
     setLoading(true);
-    setTimeout(() => {
-      login();
+    try {
+      await login({ emailOrUsername, password });
       const dest = location.state?.from || "/dashboard";
       navigate(dest, { replace: true });
-    }, 450);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn't sign in — please try again.");
+      setLoading(false);
+    }
   };
 
   return (
@@ -60,14 +61,15 @@ export default function Login() {
               Account created — sign in below to continue.
             </div>
           )}
-          {needsAccount && (
-            <div className="mt-4 text-sm text-amber bg-amber/10 border border-amber/30 rounded-lg px-3 py-2 animate-shake">
-              No account found on this device yet.{" "}
-              <Link to="/signup" className="underline font-medium">Create one first</Link>.
+          {error && (
+            <div className="mt-4 flex items-start gap-2 text-sm text-danger bg-danger/10 border border-danger/30 rounded-lg px-3 py-2 animate-shake">
+              <AlertCircle size={16} className="shrink-0 mt-0.5" />
+              <span>{error}</span>
             </div>
           )}
 
           <button
+            onClick={() => { window.location.href = buildGoogleAuthUrl(); }}
             className="mt-7 w-full flex items-center justify-center gap-2 border border-base-border rounded-lg py-2.5 text-sm font-medium hover:border-signal/50 hover:bg-base-surface2 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all animate-fade-in-up"
             style={{ animationDelay: "180ms" }}
           >
@@ -88,10 +90,11 @@ export default function Login() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="animate-fade-in-up" style={{ animationDelay: "260ms" }}>
-              <label className="text-xs text-ink-dim uppercase tracking-wide">{t.login.email}</label>
+              <label className="text-xs text-ink-dim uppercase tracking-wide">Email or username</label>
               <input
-                type="email"
                 required
+                value={emailOrUsername}
+                onChange={(e) => setEmailOrUsername(e.target.value)}
                 placeholder="you@company.com"
                 className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200 placeholder:text-ink-dim/60"
               />
@@ -105,6 +108,8 @@ export default function Login() {
                 <input
                   type={showPw ? "text" : "password"}
                   required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   className="w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
                 />
@@ -130,7 +135,7 @@ export default function Login() {
                 <span className="w-4 h-4 rounded-full border-2 border-[#050709]/30 border-t-[#050709] animate-spin" />
               ) : (
                 <>
-                  {t.login.signIn} <ArrowRight size={16} className="transition-transform group-hover:translate-x-0.5" />
+                  {t.login.signIn} <ArrowRight size={16} />
                 </>
               )}
             </button>
@@ -151,7 +156,6 @@ export default function Login() {
 
       {/* right: hero */}
       <div className="hidden lg:flex flex-1 relative nexdb-grid-bg border-l border-base-border overflow-hidden">
-        {/* floating gradient blobs — slow, ambient motion behind the glass cards */}
         <div className="absolute -top-24 -right-16 w-96 h-96 rounded-full bg-signal/20 blur-3xl animate-blob" />
         <div className="absolute bottom-0 left-0 w-80 h-80 rounded-full bg-structure/20 blur-3xl animate-blob-slow" />
         <div className="absolute inset-0 bg-gradient-to-br from-signal/10 via-transparent to-structure/10" />

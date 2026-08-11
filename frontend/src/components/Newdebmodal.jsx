@@ -1,31 +1,35 @@
 import { useState } from "react";
-import { X, DatabaseZap, Lock, Globe2, Server, ChevronDown } from "lucide-react";
+import { X, DatabaseZap, Lock, Globe2 } from "lucide-react";
 
-const engines = [
-  { id: "postgres", name: "PostgreSQL" },
-  { id: "mysql", name: "MySQL" },
-  { id: "sqlite", name: "SQLite" },
-  { id: "sqlserver", name: "SQL Server" },
-  { id: "mariadb", name: "MariaDB" },
-  { id: "oracle", name: "Oracle" },
-];
-
+// Answers "where do they put the deb name / make it public or private" — clicking
+// "New Query" now opens this instead of silently jumping into a blank editor.
 export default function NewDebModal({ open, onClose, onCreate }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [visibility, setVisibility] = useState("private");
-  const [engine, setEngine] = useState("postgres");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   if (!open) return null;
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     const finalName = name.trim() || "untitled_deb";
-    onCreate({ name: finalName, description: description.trim(), visibility, dbType: engine });
-    setName("");
-    setDescription("");
-    setVisibility("private");
-    setEngine("postgres");
+    setError("");
+    setLoading(true);
+    try {
+      // onCreate now does the real POST /debs call and navigates on success — awaited here
+      // so we can show a spinner and surface any server error (validation, rate limit, etc.)
+      // without closing the dialog on failure.
+      await onCreate({ name: finalName, description: description.trim(), visibility });
+      setName("");
+      setDescription("");
+      setVisibility("private");
+    } catch (err) {
+      setError(err?.message || "Couldn't create the Deb — please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -51,28 +55,6 @@ export default function NewDebModal({ open, onClose, onCreate }) {
               placeholder="e.g. inventory_service_schema"
               className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm font-mono outline-none focus:border-signal transition placeholder:text-ink-dim/60"
             />
-          </div>
-
-          <div>
-            <label className="text-xs text-ink-dim uppercase tracking-wide">Database type</label>
-            <div className="relative mt-1.5">
-              <Server size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-dim pointer-events-none" />
-              <select
-                value={engine}
-                onChange={(e) => setEngine(e.target.value)}
-                className="w-full appearance-none bg-base-surface2 border border-base-border rounded-lg pl-9 pr-9 py-2.5 text-sm outline-none focus:border-signal transition text-ink-hi cursor-pointer"
-              >
-                {engines.map((e) => (
-                  <option key={e.id} value={e.id} className="bg-base-surface2 text-ink-hi">
-                    {e.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-dim pointer-events-none" />
-            </div>
-            <p className="text-[11px] text-ink-dim mt-1.5">
-              The starter template and AI review will target {engines.find((e) => e.id === engine)?.name}.
-            </p>
           </div>
 
           <div>
@@ -116,14 +98,22 @@ export default function NewDebModal({ open, onClose, onCreate }) {
           </div>
         </div>
 
+        {error && (
+          <p className="text-xs text-danger bg-danger/10 border border-danger/30 rounded-lg px-3 py-2 mt-4">{error}</p>
+        )}
+
         <button
           type="submit"
-          className="w-full mt-6 flex items-center justify-center gap-2 rounded-lg bg-nexdb-gradient text-[#050709] font-medium py-2.5 shadow-glow-signal hover:brightness-110 transition"
+          disabled={loading}
+          className="w-full mt-6 flex items-center justify-center gap-2 rounded-lg bg-nexdb-gradient text-[#050709] font-medium py-2.5 shadow-glow-signal hover:brightness-110 transition disabled:opacity-80"
         >
-          Create Deb
+          {loading ? (
+            <span className="w-4 h-4 rounded-full border-2 border-[#050709]/30 border-t-[#050709] animate-spin" />
+          ) : (
+            "Create Deb"
+          )}
         </button>
       </form>
     </div>
   );
 }
-

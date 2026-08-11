@@ -1,40 +1,28 @@
-import { useState, useRef, useEffect, useMemo } from "react";
-import { useLocation, useNavigate, useOutletContext } from "react-router-dom";
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { useParams, useNavigate, useOutletContext, Link } from "react-router-dom";
 import Editor from "@monaco-editor/react";
 import {
   Play, Sparkles, FileCode2, Braces, Info, AlertTriangle, ShieldAlert,
   Upload, Download, TerminalSquare, Send, PanelBottomClose, PanelBottomOpen,
   PanelLeftClose, PanelLeftOpen, PanelRightOpen, X, UserPlus, Lock, Globe2,
-  Columns2, Server,
+  Columns2, RefreshCw, Table2, ArrowLeft,
 } from "lucide-react";
 import Topbar from "../components/Topbar";
 import SchemaCanvas from "../components/SchemaCanvas";
 import { useLang } from "../i18n/LanguageContext";
-import { defaultSql } from "../data/mock";
 import { schemaFromSql } from "../utils/sqlSchema";
+import { getDeb, syncMonaco, executeSql } from "../api/debs";
+import { reviewSql, chatWithAi } from "../api/ai";
+import { ApiError } from "../api/client";
 
-const reviewItems = [
-  { icon: Info, tone: "signal", title: "Optimization", tag: "INFO", body: "Add indexing to `orders.created_at` for significantly faster execution on date-range queries.", actions: ["accept", "apply"] },
-  { icon: ShieldAlert, tone: "danger", title: "Vulnerability", tag: "ERROR", body: "Possible SQL injection point detected in `auth_handler.sql`. Use parameterized queries.", actions: ["review"] },
-  { icon: AlertTriangle, tone: "amber", title: "Redundancy", tag: "WARN", body: "Duplicate JOIN on `product_categories` detected in the current schema file.", actions: ["fixAll"] },
-];
-
-const toneClasses = {
-  signal: { text: "text-signal-bright", tag: "text-signal-bright border-signal/40 bg-signal/10" },
-  danger: { text: "text-danger", tag: "text-danger border-danger/40 bg-danger/10" },
-  amber: { text: "text-amber", tag: "text-amber border-amber/40 bg-amber/10" },
+const toneForSeverity = {
+  low: { text: "text-signal-bright", tag: "text-signal-bright border-signal/40 bg-signal/10", Icon: Info },
+  medium: { text: "text-amber", tag: "text-amber border-amber/40 bg-amber/10", Icon: AlertTriangle },
+  high: { text: "text-danger", tag: "text-danger border-danger/40 bg-danger/10", Icon: ShieldAlert },
+  critical: { text: "text-danger", tag: "text-danger border-danger/40 bg-danger/10", Icon: ShieldAlert },
 };
 
-const engineLabels = {
-  postgres: "PostgreSQL",
-  mysql: "MySQL",
-  sqlite: "SQLite",
-  sqlserver: "SQL Server",
-  mariadb: "MariaDB",
-  oracle: "Oracle",
-};
-
-const blankDebTemplate = (name, dbType = "postgres") => `-- ${name}  (${engineLabels[dbType] || "PostgreSQL"})
+const blankTemplate = (title) => `-- ${title}
 -- Start writing your schema. NexDB AI will review it as you type.
 
 CREATE TABLE example (
@@ -43,82 +31,137 @@ CREATE TABLE example (
 );
 `;
 
-// Workspace fully unmounts when you navigate to another page (Team, Explore, etc.), so plain
-// useState alone loses everything — this is what was resetting back to the mock/default schema.
-// Persisting to localStorage means the exact same Deb (code, name, engine, visibility) is still
-// there when you come back, and even survives a full page refresh.
-const STORAGE_KEY = "nexdb_workspace_state";
-
-function readPersisted() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
+const AUTOSAVE_DELAY_MS = 1500;
 
 export default function Workspace() {
   const { t } = useLang();
   const { openMobileSidebar } = useOutletContext();
-  const location = useLocation();
+  const { debId } = useParams();
   const navigate = useNavigate();
 
-  const persisted = useMemo(() => readPersisted(), []);
+  const [loadState, setLoadState] = useState("loading"); // loading | ready | error
+  const [loadError, setLoadError] = useState("");
+  const [deb, setDeb] = useState(null);
+  const [code, setCode] = useState("");
+  const [saveState, setSaveState] = useState("idle"); // idle | saving | saved | error
 
-  const [code, setCode] = useState(persisted?.code ?? defaultSql);
-  const [viewMode, setViewMode] = useState("split"); // 'editor' | 'split' | 'canvas'
-  const [treeOpen, setTreeOpen] = useState(false); // collapsed by default: more room to write SQL
-  const [aiOpen, setAiOpen] = useState(false); // slide-over on < xl screens
-  const [debName, setDebName] = useState(persisted?.debName ?? "schema.sql");
-  const [dbType, setDbType] = useState(persisted?.dbType ?? null); // selected engine from Create Deb modal
-  const [visibility, setVisibility] = useState(persisted?.visibility ?? null); // null = default/existing deb, unspecified
+  const [viewMode, setViewMode] = useState("split"); // 'editor' | 'split' | 'canvas' | 'results'
+  const [treeOpen, setTreeOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+
+  const [review, setReview] = useState(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState("");
+
+  const [results, setResults] = useState(null);
+  const [running, setRunning] = useState(false);
+  const [runError, setRunError] = useState("");
+
   const [messages, setMessages] = useState([
-    { from: "ai", text: "Ask me to explain, optimize, or generate schema changes — I can see your current file." },
+    { role: "assistant", content: "Ask me to explain, optimize, or generate schema changes — I can see your current file." },
   ]);
   const [input, setInput] = useState("");
+  const [chatSending, setChatSending] = useState(false);
+
   const fileInputRef = useRef(null);
   const chatEndRef = useRef(null);
+  const autosaveTimer = useRef(null);
   const schema = useMemo(() => schemaFromSql(code), [code]);
 
-  // "New Deb" dialog navigates here with the chosen name/description/visibility/engine.
+  // Load the Deb from the real backend when the id changes.
   useEffect(() => {
-    if (location.state?.newDeb) {
-      const name = location.state.name || "untitled_deb";
-      setDebName(`${name}.sql`);
-      setDbType(location.state.dbType || "postgres");
-      setVisibility(location.state.visibility || "private");
-      setCode(blankDebTemplate(name, location.state.dbType));
-      setMessages([{ from: "ai", text: `New Deb "${name}" created (${engineLabels[location.state.dbType] || "PostgreSQL"} · ${location.state.visibility || "private"}). Start writing your schema — I'll review it as you go.` }]);
-      window.history.replaceState({}, "");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.state?.at]);
+    let cancelled = false;
+    setLoadState("loading");
+    (async () => {
+      try {
+        const data = await getDeb(debId);
+        if (cancelled) return;
+        setDeb(data);
 
-  // Persist the active Deb any time its content or identity changes, so leaving the page
-  // (or refreshing) doesn't lose it.
+        // The API only stores a pointer (sql_ddl_url) to where the raw SQL text actually
+        // lives (e.g. cloud storage), not the text itself in this response. We try to fetch
+        // it if it looks like a real URL; otherwise (new/unsynced Deb) start from a blank
+        // template. If the fetch fails (e.g. CORS on the storage host), we fall back too.
+        let initialCode = blankTemplate(data.title);
+        if (data.sql_ddl_url && /^https?:\/\//.test(data.sql_ddl_url)) {
+          try {
+            const res = await fetch(data.sql_ddl_url);
+            if (res.ok) {
+              const text = await res.text();
+              if (text.trim()) initialCode = text;
+            }
+          } catch {
+            // Fall back to the blank template silently — this is a best-effort load.
+          }
+        }
+        setCode(initialCode);
+        setLoadState("ready");
+      } catch (err) {
+        if (!cancelled) {
+          setLoadError(err instanceof ApiError ? err.message : "Couldn't load this Deb.");
+          setLoadState("error");
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [debId]);
+
+  // Autosave: push the latest SQL to the backend a beat after typing stops, rather than on
+  // every keystroke.
   useEffect(() => {
+    if (loadState !== "ready") return;
+    setSaveState("saving");
+    clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = setTimeout(async () => {
+      try {
+        await syncMonaco(debId, code);
+        setSaveState("saved");
+      } catch {
+        setSaveState("error");
+      }
+    }, AUTOSAVE_DELAY_MS);
+    return () => clearTimeout(autosaveTimer.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code, debId, loadState]);
+
+  const runAiReview = useCallback(async () => {
+    setReviewLoading(true);
+    setReviewError("");
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ code, debName, dbType, visibility }));
-    } catch {
-      /* ignore quota errors */
+      const data = await reviewSql(code, debId);
+      setReview(data);
+    } catch (err) {
+      setReviewError(err instanceof ApiError ? err.message : "AI review failed.");
+    } finally {
+      setReviewLoading(false);
     }
-  }, [code, debName, dbType, visibility]);
+  }, [code, debId]);
+
+  // Run the AI review once, the first time the Deb finishes loading.
+  useEffect(() => {
+    if (loadState === "ready") runAiReview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadState]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const sendMessage = () => {
-    if (!input.trim()) return;
-    setMessages((m) => [...m, { from: "user", text: input }]);
+  const sendMessage = async () => {
+    if (!input.trim() || chatSending) return;
+    const userMsg = { role: "user", content: input };
+    const history = messages.map((m) => ({ role: m.role, content: m.content }));
+    setMessages((m) => [...m, userMsg]);
     setInput("");
-    setTimeout(() => {
-      setMessages((m) => [
-        ...m,
-        { from: "ai", text: "Analyzing schema… I'd suggest a composite index on (user_id, created_at) for the orders table to speed up this query pattern." },
-      ]);
-    }, 600);
+    setChatSending(true);
+    try {
+      const { reply } = await chatWithAi(userMsg.content, history, debId);
+      setMessages((m) => [...m, { role: "assistant", content: reply }]);
+    } catch (err) {
+      setMessages((m) => [...m, { role: "assistant", content: err instanceof ApiError ? err.message : "Sorry, I couldn't respond just now." }]);
+    } finally {
+      setChatSending(false);
+    }
   };
 
   const handleImport = (e) => {
@@ -129,24 +172,58 @@ export default function Workspace() {
     reader.readAsText(file);
   };
 
-  // Inviting a collaborator is a Team Space action — send the user there (with the invite
-  // panel already open) instead of managing membership inline in the Workspace.
-  const goInviteInTeam = () => {
-    navigate("/team", { state: { openInvite: true, fromDeb: debName } });
-  };
-
   const handleExport = () => {
     const blob = new Blob([code], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = debName;
+    a.download = `${deb?.title || "schema"}.sql`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
-  // Run Query: take me to the editor where the SQL lives.
-  const runQuery = () => setViewMode("editor");
+  const goInviteInTeam = () => {
+    navigate("/team", { state: { openInvite: true, fromDeb: deb?.title } });
+  };
+
+  const runQuery = async () => {
+    setRunning(true);
+    setRunError("");
+    setViewMode("results");
+    try {
+      const data = await executeSql(debId, code);
+      setResults(data);
+    } catch (err) {
+      setRunError(err instanceof ApiError ? err.message : "Query failed to run.");
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  if (loadState === "loading") {
+    return (
+      <>
+        <Topbar onMenuClick={openMobileSidebar} crumb={<span>{t.nav.workspace}</span>} />
+        <main className="flex-1 flex items-center justify-center">
+          <span className="w-6 h-6 rounded-full border-2 border-signal/30 border-t-signal animate-spin" />
+        </main>
+      </>
+    );
+  }
+
+  if (loadState === "error") {
+    return (
+      <>
+        <Topbar onMenuClick={openMobileSidebar} crumb={<span>{t.nav.workspace}</span>} />
+        <main className="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-center">
+          <p className="text-sm text-danger bg-danger/10 border border-danger/30 rounded-lg px-4 py-3">{loadError}</p>
+          <Link to="/dashboard" className="flex items-center gap-1.5 text-sm text-signal-bright hover:underline">
+            <ArrowLeft size={14} /> Back to Dashboard
+          </Link>
+        </main>
+      </>
+    );
+  }
 
   return (
     <>
@@ -154,31 +231,24 @@ export default function Workspace() {
         onMenuClick={openMobileSidebar}
         crumb={
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-ink-dim hidden sm:inline">production_cluster_v2</span>
-            <span className="text-ink-dim/40 hidden sm:inline">/</span>
-            <span className="truncate">{t.nav.workspace}</span>
-            {dbType && (
-              <span className="hidden sm:flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full border shrink-0 text-signal-bright border-signal/40 bg-signal/10">
-                <Server size={10} /> {engineLabels[dbType] || dbType}
-              </span>
-            )}
-            {visibility && (
-              <span className={`hidden sm:flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full border shrink-0 ${
-                visibility === "public" ? "text-structure border-structure/40 bg-structure/10" : "text-ink-mid border-base-border"
-              }`}>
-                {visibility === "public" ? <Globe2 size={10} /> : <Lock size={10} />}
-                {visibility}
-              </span>
-            )}
+            <span className="truncate">{deb?.title}</span>
+            <span className={`hidden sm:flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full border shrink-0 ${
+              deb?.visibility === "public" ? "text-structure border-structure/40 bg-structure/10" : "text-ink-mid border-base-border"
+            }`}>
+              {deb?.visibility === "public" ? <Globe2 size={10} /> : <Lock size={10} />}
+              {deb?.visibility}
+            </span>
+            <span className="hidden md:inline text-[10px] font-mono text-ink-dim">
+              {saveState === "saving" && "Saving…"}
+              {saveState === "saved" && "Saved"}
+              {saveState === "error" && "Save failed"}
+            </span>
           </div>
         }
       />
 
       <div className="flex-1 flex min-h-0 relative">
-        {/* file tree — collapsed to a slim icon rail by default so the editor gets the space */}
-        <div
-          className={`${treeOpen ? "w-48" : "w-12"} shrink-0 border-r border-base-border bg-base-surface hidden md:flex flex-col transition-all duration-150 overflow-hidden`}
-        >
+        <div className={`${treeOpen ? "w-48" : "w-12"} shrink-0 border-r border-base-border bg-base-surface hidden md:flex flex-col transition-all duration-150 overflow-hidden`}>
           <button
             onClick={() => setTreeOpen((o) => !o)}
             className="flex items-center gap-2 px-3.5 py-3 text-ink-dim hover:text-ink-hi transition shrink-0"
@@ -190,23 +260,16 @@ export default function Workspace() {
 
           <div className="px-2 space-y-0.5 text-sm">
             <div
-              title={debName}
+              title={`${deb?.title}.sql`}
               className={`flex items-center gap-2 rounded-md bg-nexdb-gradient-soft border border-signal/30 text-ink-hi ${treeOpen ? "px-2.5 py-2" : "justify-center py-2"}`}
             >
               <FileCode2 size={15} className="text-signal-bright shrink-0" />
-              {treeOpen && <span className="truncate">{debName}</span>}
-            </div>
-            <div
-              title="tables.json"
-              className={`flex items-center gap-2 rounded-md text-ink-mid hover:bg-base-surface2 cursor-pointer ${treeOpen ? "px-2.5 py-2" : "justify-center py-2"}`}
-            >
-              <Braces size={15} className="shrink-0" />
-              {treeOpen && <span className="truncate">tables.json</span>}
+              {treeOpen && <span className="truncate">{deb?.title}.sql</span>}
             </div>
           </div>
 
           <div className="mt-auto p-2 space-y-1.5">
-            <input ref={fileInputRef} type="file" accept=".sql,.json,.txt" className="hidden" onChange={handleImport} />
+            <input ref={fileInputRef} type="file" accept=".sql,.txt" className="hidden" onChange={handleImport} />
             <button
               onClick={() => fileInputRef.current?.click()}
               title={t.workspace.import}
@@ -224,67 +287,51 @@ export default function Workspace() {
           </div>
         </div>
 
-        {/* editor + canvas */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           <div className="h-11 border-b border-base-border flex items-center justify-between px-3 sm:px-4 bg-base-surface shrink-0 gap-2">
-            <span className="text-xs font-mono text-ink-mid truncate flex items-center gap-2">
-              {debName}
-              {dbType && (
-                <span className="lg:hidden flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full border shrink-0 text-signal-bright border-signal/40 bg-signal/10">
-                  <Server size={10} /> {engineLabels[dbType] || dbType}
-                </span>
-              )}
-            </span>
+            <span className="text-xs font-mono text-ink-mid truncate">{deb?.title}.sql</span>
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={goInviteInTeam}
-                className="flex items-center gap-1.5 text-xs text-ink-mid hover:text-ink-hi transition"
-              >
+              <button onClick={goInviteInTeam} className="flex items-center gap-1.5 text-xs text-ink-mid hover:text-ink-hi transition">
                 <UserPlus size={14} /> <span className="hidden sm:inline">Invite</span>
               </button>
 
-              {/* Segmented view control: Editor / Split / Schema Canvas */}
               <div className="flex items-center gap-0.5 border border-base-border rounded-lg p-0.5">
                 <button
                   onClick={() => setViewMode("editor")}
-                  className={`flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md transition ${
-                    viewMode === "editor" ? "bg-nexdb-gradient-soft text-ink-hi" : "text-ink-mid hover:text-ink-hi"
-                  }`}
-                  title={t.workspace.showSql}
+                  className={`flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md transition ${viewMode === "editor" ? "bg-nexdb-gradient-soft text-ink-hi" : "text-ink-mid hover:text-ink-hi"}`}
                 >
                   <FileCode2 size={13} /> <span className="hidden sm:inline">Editor</span>
                 </button>
                 <button
                   onClick={() => setViewMode("split")}
-                  className={`flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md transition ${
-                    viewMode === "split" ? "bg-nexdb-gradient-soft text-ink-hi" : "text-ink-mid hover:text-ink-hi"
-                  }`}
-                  title="Editor + Schema Canvas"
+                  className={`flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md transition ${viewMode === "split" ? "bg-nexdb-gradient-soft text-ink-hi" : "text-ink-mid hover:text-ink-hi"}`}
                 >
                   <Columns2 size={13} /> <span className="hidden sm:inline">Split</span>
                 </button>
                 <button
                   onClick={() => setViewMode("canvas")}
-                  className={`flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md transition ${
-                    viewMode === "canvas" ? "bg-nexdb-gradient-soft text-ink-hi" : "text-ink-mid hover:text-ink-hi"
-                  }`}
-                  title={t.workspace.schemaCanvas}
+                  className={`flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md transition ${viewMode === "canvas" ? "bg-nexdb-gradient-soft text-ink-hi" : "text-ink-mid hover:text-ink-hi"}`}
                 >
                   <PanelBottomOpen size={13} /> <span className="hidden sm:inline">Canvas</span>
                 </button>
+                <button
+                  onClick={() => setViewMode("results")}
+                  className={`flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md transition ${viewMode === "results" ? "bg-nexdb-gradient-soft text-ink-hi" : "text-ink-mid hover:text-ink-hi"}`}
+                >
+                  <Table2 size={13} /> <span className="hidden sm:inline">Results</span>
+                </button>
               </div>
 
-              <button
-                onClick={() => setAiOpen(true)}
-                className="flex items-center gap-1.5 text-xs text-ink-mid hover:text-ink-hi transition xl:hidden"
-              >
+              <button onClick={() => setAiOpen(true)} className="flex items-center gap-1.5 text-xs text-ink-mid hover:text-ink-hi transition xl:hidden">
                 <PanelRightOpen size={14} /> {t.workspace.aiReview}
               </button>
               <button
                 onClick={runQuery}
-                className="flex items-center gap-1.5 text-xs font-medium bg-nexdb-gradient text-[#050709] rounded-md px-3 py-1.5 hover:brightness-110 transition"
+                disabled={running}
+                className="flex items-center gap-1.5 text-xs font-medium bg-nexdb-gradient text-[#050709] rounded-md px-3 py-1.5 hover:brightness-110 transition disabled:opacity-70"
               >
-                <Play size={13} /> <span className="hidden sm:inline">{t.workspace.runQuery}</span>
+                {running ? <span className="w-3 h-3 rounded-full border-2 border-[#050709]/30 border-t-[#050709] animate-spin" /> : <Play size={13} />}
+                <span className="hidden sm:inline">{t.workspace.runQuery}</span>
               </button>
             </div>
           </div>
@@ -297,28 +344,58 @@ export default function Workspace() {
                 theme="vs-dark"
                 value={code}
                 onChange={(v) => setCode(v ?? "")}
-                options={{
-                  fontSize: 13,
-                  fontFamily: "JetBrains Mono, monospace",
-                  minimap: { enabled: false },
-                  padding: { top: 14 },
-                  scrollBeyondLastLine: false,
-                }}
+                options={{ fontSize: 13, fontFamily: "JetBrains Mono, monospace", minimap: { enabled: false }, padding: { top: 14 }, scrollBeyondLastLine: false }}
               />
             </div>
           )}
 
-          {viewMode !== "editor" && (
-            <div className={viewMode === "split" ? "h-1/2 border-t border-base-border min-h-0" : "flex-1 min-h-0"}>
+          {viewMode === "canvas" && (
+            <div className="flex-1 min-h-0">
               <SchemaCanvas schema={schema} />
+            </div>
+          )}
+          {viewMode === "split" && (
+            <div className="h-1/2 border-t border-base-border min-h-0">
+              <SchemaCanvas schema={schema} />
+            </div>
+          )}
+
+          {viewMode === "results" && (
+            <div className="flex-1 min-h-0 overflow-auto p-4">
+              {runError && <p className="text-sm text-danger bg-danger/10 border border-danger/30 rounded-lg px-3 py-2 mb-3">{runError}</p>}
+              {!runError && results && (
+                <>
+                  {results.message && <p className="text-xs text-ink-dim font-mono mb-3">{results.message}</p>}
+                  {results.columns.length > 0 ? (
+                    <table className="w-full text-xs font-mono border-collapse">
+                      <thead>
+                        <tr>
+                          {results.columns.map((c) => (
+                            <th key={c} className="text-left border-b border-base-border px-3 py-2 text-ink-dim">{c}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {results.rows.map((row, i) => (
+                          <tr key={i} className="border-b border-base-border/50">
+                            {results.columns.map((c) => (
+                              <td key={c} className="px-3 py-2 text-ink-hi">{String(row[c] ?? "")}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <p className="text-xs text-ink-dim">{results.row_count} row(s) affected.</p>
+                  )}
+                </>
+              )}
+              {!runError && !results && <p className="text-xs text-ink-dim">Run a query to see results here.</p>}
             </div>
           )}
         </div>
 
-        {/* AI review + terminal — static column on xl+, slide-over drawer below that */}
-        {aiOpen && (
-          <div className="fixed inset-0 z-30 bg-black/50 xl:hidden" onClick={() => setAiOpen(false)} />
-        )}
+        {aiOpen && <div className="fixed inset-0 z-30 bg-black/50 xl:hidden" onClick={() => setAiOpen(false)} />}
         <div
           className={`fixed inset-y-0 right-0 z-40 w-[320px] sm:w-[340px] transform transition-transform duration-200
             ${aiOpen ? "translate-x-0" : "translate-x-full"}
@@ -331,7 +408,9 @@ export default function Workspace() {
               <span className="text-sm font-medium">{t.workspace.aiReview}</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-mono text-ink-dim border border-base-border rounded-full px-2 py-0.5">BETA</span>
+              <button onClick={runAiReview} disabled={reviewLoading} className="text-ink-dim hover:text-ink-hi transition" title="Re-run AI review">
+                <RefreshCw size={13} className={reviewLoading ? "animate-spin" : ""} />
+              </button>
               <button onClick={() => setAiOpen(false)} className="text-ink-dim hover:text-ink-hi xl:hidden">
                 <X size={16} />
               </button>
@@ -339,48 +418,53 @@ export default function Workspace() {
           </div>
 
           <div className="flex-1 overflow-y-auto scroll-thin p-3 space-y-3">
-            {reviewItems.map((item, i) => {
-              const tone = toneClasses[item.tone];
-              const Icon = item.icon;
+            {reviewError && <p className="text-xs text-danger bg-danger/10 border border-danger/30 rounded-lg px-3 py-2">{reviewError}</p>}
+            {review && (
+              <div className="flex items-center justify-between text-xs bg-base-surface2 border border-base-border rounded-lg px-3 py-2">
+                <span className="text-ink-dim">Health score</span>
+                <span className={`font-mono font-semibold ${review.health_score >= 70 ? "text-structure" : "text-amber"}`}>{review.health_score}/100</span>
+              </div>
+            )}
+            {review?.issues?.map((item, i) => {
+              const tone = toneForSeverity[item.severity] || toneForSeverity.low;
+              const Icon = tone.Icon;
               return (
                 <div key={i} className="border border-base-border rounded-lg p-3.5 bg-base-surface2">
                   <div className="flex items-center justify-between mb-1.5">
-                    <div className={`flex items-center gap-1.5 text-sm font-medium ${tone.text}`}>
-                      <Icon size={14} /> {item.title}
+                    <div className={`flex items-center gap-1.5 text-sm font-medium capitalize ${tone.text}`}>
+                      <Icon size={14} /> {item.category}
                     </div>
-                    <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${tone.tag}`}>{item.tag}</span>
+                    <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border uppercase ${tone.tag}`}>{item.severity}</span>
                   </div>
-                  <p className="text-xs text-ink-dim leading-relaxed">{item.body}</p>
-                  <div className="flex gap-2 mt-3">
-                    {item.actions.map((a) => (
-                      <button
-                        key={a}
-                        className={`text-xs px-2.5 py-1.5 rounded-md border transition ${
-                          a === "apply" || a === "fixAll"
-                            ? "bg-nexdb-gradient text-[#050709] border-transparent font-medium"
-                            : "border-base-border text-ink-mid hover:text-ink-hi hover:border-signal/50"
-                        }`}
-                      >
-                        {t.workspace[a]}
-                      </button>
-                    ))}
-                  </div>
+                  <p className="text-xs text-ink-dim leading-relaxed">{item.message}</p>
+                  {item.line_hint && <p className="text-[10px] font-mono text-ink-dim/70 mt-1.5">{item.line_hint}</p>}
                 </div>
               );
             })}
+            {review?.strengths?.length > 0 && (
+              <div className="border border-structure/30 bg-structure/5 rounded-lg p-3.5">
+                <p className="text-xs font-medium text-structure mb-1.5">Strengths</p>
+                <ul className="text-xs text-ink-dim space-y-1 list-disc list-inside">
+                  {review.strengths.map((s, i) => <li key={i}>{s}</li>)}
+                </ul>
+              </div>
+            )}
+            {!review && !reviewLoading && !reviewError && (
+              <p className="text-xs text-ink-dim">No review yet — click the refresh icon above to run one.</p>
+            )}
           </div>
 
-          {/* AI terminal / chat-in-canvas */}
           <div className="border-t border-base-border shrink-0">
             <div className="flex items-center gap-2 px-4 py-2 text-xs text-ink-dim font-mono">
               <TerminalSquare size={13} /> nexdb-ai --terminal
             </div>
             <div className="max-h-40 overflow-y-auto scroll-thin px-4 space-y-2 pb-2">
               {messages.map((m, i) => (
-                <p key={i} className={`text-xs font-mono leading-relaxed ${m.from === "ai" ? "text-structure" : "text-ink-hi"}`}>
-                  <span className="text-ink-dim">{m.from === "ai" ? "ai>" : "you>"}</span> {m.text}
+                <p key={i} className={`text-xs font-mono leading-relaxed ${m.role === "assistant" ? "text-structure" : "text-ink-hi"}`}>
+                  <span className="text-ink-dim">{m.role === "assistant" ? "ai>" : "you>"}</span> {m.content}
                 </p>
               ))}
+              {chatSending && <p className="text-xs font-mono text-ink-dim">ai&gt; …</p>}
               <div ref={chatEndRef} />
             </div>
             <div className="flex items-center gap-2 p-3 border-t border-base-border">
@@ -389,9 +473,10 @@ export default function Workspace() {
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && sendMessage()}
                 placeholder={t.workspace.askAI}
-                className="flex-1 bg-base-surface2 border border-base-border rounded-md px-3 py-2 text-xs font-mono outline-none focus:border-signal transition placeholder:text-ink-dim/60"
+                disabled={chatSending}
+                className="flex-1 bg-base-surface2 border border-base-border rounded-md px-3 py-2 text-xs font-mono outline-none focus:border-signal transition placeholder:text-ink-dim/60 disabled:opacity-60"
               />
-              <button onClick={sendMessage} className="text-signal-bright hover:text-signal-bright/80">
+              <button onClick={sendMessage} disabled={chatSending} className="text-signal-bright hover:text-signal-bright/80 disabled:opacity-50">
                 <Send size={16} />
               </button>
             </div>

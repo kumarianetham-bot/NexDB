@@ -1,32 +1,51 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, AlertCircle } from "lucide-react";
 import Logo from "../components/Logo";
 import { useLang } from "../i18n/LanguageContext";
 import { useAuth } from "../context/AuthContext";
+import { ApiError } from "../api/client";
 
 export default function Signup() {
   const { t } = useLang();
   const navigate = useNavigate();
   const { signup } = useAuth();
   const [loading, setLoading] = useState(false);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
 
-  const handleSubmit = (e) => {
+  const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setError("");
+
+    if (password !== confirm) {
+      setError("Passwords don't match.");
+      return;
+    }
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+
     setLoading(true);
-    setTimeout(() => {
+    try {
+      await signup({ email, username, fullName, password });
       // Account created — now send them to Login to actually sign in with it, per the
       // requested flow: create account first, then log in.
-      signup({ name, email });
       navigate("/login", { state: { justSignedUp: true } });
-    }, 450);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Something went wrong creating your account.");
+      setLoading(false);
+    }
   };
 
   return (
     <div className="min-h-screen w-full flex items-center justify-center bg-base-bg nexdb-grid-bg text-ink-hi px-6 relative overflow-hidden">
-      {/* ambient floating gradient blobs, same motion language as Login */}
       <div className="absolute -top-24 -left-16 w-96 h-96 rounded-full bg-signal/15 blur-3xl animate-blob" />
       <div className="absolute bottom-0 right-0 w-80 h-80 rounded-full bg-structure/15 blur-3xl animate-blob-slow" />
 
@@ -41,15 +60,35 @@ export default function Signup() {
           {t.signup.subtitle}
         </p>
 
+        {error && (
+          <div className="mt-4 flex items-start gap-2 text-sm text-danger bg-danger/10 border border-danger/30 rounded-lg px-3 py-2 animate-shake">
+            <AlertCircle size={16} className="shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-4 mt-7">
-          <div className="animate-fade-in-up" style={{ animationDelay: "240ms" }}>
+          <div className="animate-fade-in-up" style={{ animationDelay: "220ms" }}>
             <label className="text-xs text-ink-dim uppercase tracking-wide">{t.signup.name}</label>
             <input
               required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
               className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
               placeholder="Ada Lovelace"
+            />
+          </div>
+          <div className="animate-fade-in-up" style={{ animationDelay: "250ms" }}>
+            <label className="text-xs text-ink-dim uppercase tracking-wide">Username</label>
+            <input
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value.replace(/\s/g, ""))}
+              pattern="^[-a-zA-Z0-9_]+$"
+              minLength={3}
+              maxLength={50}
+              className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
+              placeholder="chestly_ace"
             />
           </div>
           <div className="animate-fade-in-up" style={{ animationDelay: "280ms" }}>
@@ -60,7 +99,7 @@ export default function Signup() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
-              placeholder="you@company.com"
+              placeholder="Ace@company.com"
             />
           </div>
           <div className="animate-fade-in-up" style={{ animationDelay: "320ms" }}>
@@ -68,8 +107,11 @@ export default function Signup() {
             <input
               type="password"
               required
+              minLength={8}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
               className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
-              placeholder="••••••••"
+              placeholder="At least 8 characters"
             />
           </div>
           <div className="animate-fade-in-up" style={{ animationDelay: "360ms" }}>
@@ -77,6 +119,8 @@ export default function Signup() {
             <input
               type="password"
               required
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
               className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
               placeholder="••••••••"
             />

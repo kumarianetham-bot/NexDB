@@ -1,12 +1,10 @@
+import { useState, useEffect } from "react";
 import { Link, useOutletContext } from "react-router-dom";
-import { Filter, Sparkles, TrendingUp, GitCommit, Activity, ChevronRight } from "lucide-react";
+import { Filter, Sparkles, TrendingUp, GitCommit, Activity, ChevronRight, Plus, DatabaseZap } from "lucide-react";
 import Topbar from "../components/Topbar";
 import { useLang } from "../i18n/LanguageContext";
-
-const debs = [
-  { name: "E-commerce API", desc: "Production Endpoint v2.4", status: "Healthy", meta: "1.2M rows/hr" },
-  { name: "Auth Service Schema", desc: "User-Identity-Service-V1", status: "Attention", meta: "Syncing…" },
-];
+import { getMyDebs } from "../api/debs";
+import { ApiError } from "../api/client";
 
 const activity = [
   { who: "Alex M.", action: "pushed to master", detail: "feat: optimize query response for e-commerce-api", time: "2 mins ago" },
@@ -23,6 +21,25 @@ const leaderboard = [
 export default function Dashboard() {
   const { t } = useLang();
   const { openMobileSidebar } = useOutletContext();
+  const [debs, setDebs] = useState([]);
+  const [loadingDebs, setLoadingDebs] = useState(true);
+  const [debsError, setDebsError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await getMyDebs();
+        if (!cancelled) setDebs(data);
+      } catch (err) {
+        if (!cancelled) setDebsError(err instanceof ApiError ? err.message : "Couldn't load your Debs.");
+      } finally {
+        if (!cancelled) setLoadingDebs(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
   return (
     <>
       <Topbar crumb={<span>{t.nav.dashboard}</span>} onMenuClick={openMobileSidebar} />
@@ -39,30 +56,50 @@ export default function Dashboard() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              {debs.map((d) => (
-                <Link
-                  to="/workspace"
-                  key={d.name}
-                  className="bg-base-surface border border-base-border rounded-xl2 p-5 hover:border-signal/40 transition group"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="w-9 h-9 rounded-lg bg-nexdb-gradient-soft border border-signal/30 flex items-center justify-center text-signal-bright">
-                      <Activity size={16} />
+            {debsError && (
+              <p className="text-sm text-danger bg-danger/10 border border-danger/30 rounded-lg px-3 py-2">{debsError}</p>
+            )}
+
+            {loadingDebs ? (
+              <div className="grid grid-cols-2 gap-4">
+                {[0, 1].map((i) => (
+                  <div key={i} className="bg-base-surface border border-base-border rounded-xl2 p-5 h-[132px] animate-pulse" />
+                ))}
+              </div>
+            ) : debs.length === 0 ? (
+              <div className="border border-dashed border-base-border rounded-xl2 p-8 flex flex-col items-center text-center gap-2">
+                <div className="w-10 h-10 rounded-lg bg-nexdb-gradient-soft border border-signal/30 flex items-center justify-center text-signal-bright">
+                  <DatabaseZap size={18} />
+                </div>
+                <p className="text-sm font-medium">No Debs yet</p>
+                <p className="text-xs text-ink-dim max-w-xs">Click "New Query" in the sidebar to create your first database schema.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4">
+                {debs.map((d) => (
+                  <Link
+                    to={`/workspace/${d.debid}`}
+                    key={d.debid}
+                    className="bg-base-surface border border-base-border rounded-xl2 p-5 hover:border-signal/40 transition group"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="w-9 h-9 rounded-lg bg-nexdb-gradient-soft border border-signal/30 flex items-center justify-center text-signal-bright">
+                        <Activity size={16} />
+                      </div>
+                      <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${d.health_score >= 70 ? "text-structure border-structure/40 bg-structure/10" : "text-amber border-amber/40 bg-amber/10"}`}>
+                        HEALTH {d.health_score ?? "—"}
+                      </span>
                     </div>
-                    <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${d.status === "Healthy" ? "text-structure border-structure/40 bg-structure/10" : "text-amber border-amber/40 bg-amber/10"}`}>
-                      {d.status.toUpperCase()}
-                    </span>
-                  </div>
-                  <h3 className="font-display font-semibold mt-4 group-hover:text-signal-bright transition">{d.name}</h3>
-                  <p className="text-xs text-ink-dim mt-1">{d.desc}</p>
-                  <div className="flex items-center justify-between mt-4 pt-3 border-t border-base-border">
-                    <span className="text-xs font-mono text-ink-dim">{d.meta}</span>
-                    <ChevronRight size={14} className="text-ink-dim group-hover:text-signal-bright transition" />
-                  </div>
-                </Link>
-              ))}
-            </div>
+                    <h3 className="font-display font-semibold mt-4 group-hover:text-signal-bright transition truncate">{d.title}</h3>
+                    <p className="text-xs text-ink-dim mt-1 truncate">{d.description || "No description"}</p>
+                    <div className="flex items-center justify-between mt-4 pt-3 border-t border-base-border">
+                      <span className="text-xs font-mono text-ink-dim capitalize">{d.visibility}</span>
+                      <ChevronRight size={14} className="text-ink-dim group-hover:text-signal-bright transition" />
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
 
             <div className="grid grid-cols-3 gap-4">
               <div className="col-span-2 bg-base-surface border border-base-border rounded-xl2 p-5">
