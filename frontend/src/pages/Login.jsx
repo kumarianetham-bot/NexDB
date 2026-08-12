@@ -58,7 +58,7 @@ export default function Login() {
           {location.state?.justSignedUp && (
             <div className="mt-4 flex items-center gap-2 text-sm text-structure bg-structure/10 border border-structure/30 rounded-lg px-3 py-2 animate-fade-in-up">
               <CheckCircle2 size={16} className="shrink-0" />
-              Account created — sign in below to continue.
+              Account created  sign in below to continue.
             </div>
           )}
           {error && (
@@ -150,7 +150,7 @@ export default function Login() {
         </div>
 
         <p className="text-center text-[11px] text-ink-dim/60 font-mono animate-fade-in-up" style={{ animationDelay: "460ms" }}>
-          © 2026 NexDB Systems · v2.4.0-stable
+          © 2026 NexDB Systems · v 1.0 stable
         </p>
       </div>
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { ArrowRight, AlertCircle } from "lucide-react";
+import { ArrowRight, AlertCircle, Eye, EyeOff } from "lucide-react";
 import Logo from "../components/Logo";
 import { useLang } from "../i18n/LanguageContext";
 import { useAuth } from "../context/AuthContext";
@@ -18,6 +18,8 @@ export default function Signup() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [showPw, setShowPw] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -104,26 +106,50 @@ export default function Signup() {
           </div>
           <div className="animate-fade-in-up" style={{ animationDelay: "320ms" }}>
             <label className="text-xs text-ink-dim uppercase tracking-wide">{t.login.password}</label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
-              placeholder="At least 8 characters"
-            />
+            <div className="relative mt-1.5">
+              <input
+                type={showPw ? "text" : "password"}
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 pr-10 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
+                placeholder="At least 8 characters"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPw((s) => !s)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-dim hover:text-ink-hi transition-colors"
+                tabIndex={-1}
+              >
+                <span className="inline-block transition-transform duration-200" style={{ transform: showPw ? "scale(1.1)" : "scale(1)" }}>
+                  {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                </span>
+              </button>
+            </div>
           </div>
           <div className="animate-fade-in-up" style={{ animationDelay: "360ms" }}>
             <label className="text-xs text-ink-dim uppercase tracking-wide">{t.signup.confirm}</label>
-            <input
-              type="password"
-              required
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              className="mt-1.5 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
-              placeholder="••••••••"
-            />
+            <div className="relative mt-1.5">
+              <input
+                type={showConfirm ? "text" : "password"}
+                required
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                className="w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2.5 pr-10 text-sm outline-none focus:border-signal focus:shadow-glow-signal focus:scale-[1.01] transition-all duration-200"
+                placeholder="••••••••"
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirm((s) => !s)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-ink-dim hover:text-ink-hi transition-colors"
+                tabIndex={-1}
+              >
+                <span className="inline-block transition-transform duration-200" style={{ transform: showConfirm ? "scale(1.1)" : "scale(1)" }}>
+                  {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+                </span>
+              </button>
+            </div>
           </div>
 
           <button
