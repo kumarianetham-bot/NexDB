@@ -29,3 +29,8 @@ export function googleLogin({ code, redirectUri }) {
     body: { code, redirect_uri: redirectUri },
   });
 }
+
+// GET /auth/me — returns the authenticated user's full profile (UserRespond)
+export function getMe() {
+  return apiFetch("/auth/me");
+}

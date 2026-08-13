@@ -1,16 +1,20 @@
 import { useState, useEffect } from "react";
-import { useLocation, useOutletContext } from "react-router-dom";
-import { Send, Activity, Paperclip, AtSign, Smile, UserPlus, Users, Clock, X, Wifi, WifiOff } from "lucide-react";
+import { useLocation, useOutletContext, useParams } from "react-router-dom";
+import { Send, Activity, Paperclip, AtSign, Smile, UserPlus, Users, ShieldCheck, X } from "lucide-react";
 import Topbar from "../components/Topbar";
 import InviteModal from "../components/InviteModal";
 import { useCollaborators } from "../context/CollaboratorsContext";
 import { useLang } from "../i18n/LanguageContext";
+import { getMyDebs } from "../api/debs";
 
 const schemaChanges = [
   { time: "12:45 PM", who: "Alex Rivera", body: <>Updated <span className="font-mono text-signal-bright">user_events</span> to include <span className="font-mono text-structure">geo_location</span> shard key.</> },
   { time: "11:20 AM", who: "Marcus Thorne", body: <>Added composite index on <span className="font-mono text-signal-bright">orders(user_id, created_at)</span>.</> },
 ];
 
+// TODO: chat is still local/mock state. The real endpoint
+// (/collaboration/debs/{deb_id}/messages) already exists and can replace this the
+// same way collaborators were wired up — just not part of this pass.
 const chatSeed = [
   { who: "Sarah Chen", time: "10:04", text: "Anyone looked at the spikes on the staging db lately?", me: false },
   { who: "You", time: "10:06", text: "I'm seeing it too. Running a trace now on the query analyzer.", me: true },
@@ -32,25 +36,71 @@ function StatCard({ Icon, label, value, tone = "text-ink-hi" }) {
   );
 }
 
-// Avatar initials from a member's name (e.g. "Alex Rivera" -> "AR")
+// Avatar initials from a member's display name (e.g. "Alex Rivera" -> "AR")
 const initials = (name) =>
-  name
+  (name || "?")
     .split(" ")
     .filter(Boolean)
     .slice(0, 2)
     .map((n) => n[0].toUpperCase())
     .join("");
 
+const formatInvitedAt = (iso) => {
+  try {
+    return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  } catch {
+    return "";
+  }
+};
+
 export default function TeamSpace() {
   const { t } = useLang();
   const { openMobileSidebar } = useOutletContext();
   const location = useLocation();
-  const { teammates, pending } = useCollaborators();
+  // Present when this page is mounted at a route like /debs/:id/team. If it isn't
+  // (e.g. mounted at a bare /team), we fall back to the most recently updated Deb below.
+  const { id: debIdParam } = useParams();
+
+  const { teammates, activeDebId, setActiveDeb, isLoading, error } = useCollaborators();
 
   const [chat, setChat] = useState(chatSeed);
   const [msg, setMsg] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [invitedFrom, setInvitedFrom] = useState(null);
+  const [resolveError, setResolveError] = useState(null);
+
+  // Resolve which Deb's team we're showing: route param first, otherwise the
+  // account's most recently updated Deb.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function resolveDeb() {
+      if (debIdParam) {
+        setActiveDeb(debIdParam);
+        return;
+      }
+      try {
+        const debs = await getMyDebs();
+        if (cancelled) return;
+        if (debs.length === 0) {
+          setResolveError("You don't have any Debs yet — create one to manage its team.");
+          return;
+        }
+        const mostRecent = [...debs].sort(
+          (a, b) => new Date(b.updated_at) - new Date(a.updated_at)
+        )[0];
+        setActiveDeb(mostRecent.debid);
+      } catch (err) {
+        if (!cancelled) setResolveError(err.message);
+      }
+    }
+
+    resolveDeb();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debIdParam]);
 
   // Coming here from the Workspace's "Invite" button — open the invite panel automatically.
   useEffect(() => {
@@ -61,7 +111,7 @@ export default function TeamSpace() {
     }
   }, [location.state]);
 
-  const onlineCount = teammates.filter((m) => m.online).length;
+  const adminCount = teammates.filter((m) => m.role === "admin").length;
 
   const send = () => {
     if (!msg.trim()) return;
@@ -79,14 +129,13 @@ export default function TeamSpace() {
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
               <h1 className="font-display text-2xl font-semibold">{t.team.title}</h1>
-              <p className="text-ink-dim text-sm mt-1">
-                {t.team.subtitle} <span className="text-signal-bright font-mono">nexdb_production_cluster</span>
-              </p>
+              <p className="text-ink-dim text-sm mt-1">{t.team.subtitle}</p>
             </div>
             <div className="flex gap-2">
               <button
                 onClick={() => setInviteOpen(true)}
-                className="flex items-center gap-1.5 text-sm border border-base-border rounded-lg px-3 py-2 text-ink-mid hover:text-ink-hi hover:border-signal/50 transition"
+                disabled={!activeDebId}
+                className="flex items-center gap-1.5 text-sm border border-base-border rounded-lg px-3 py-2 text-ink-mid hover:text-ink-hi hover:border-signal/50 transition disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <UserPlus size={14} /> {t.team.manageAccess}
               </button>
@@ -96,48 +145,63 @@ export default function TeamSpace() {
             </div>
           </div>
 
+          {resolveError && (
+            <div className="bg-base-surface border border-danger/30 rounded-xl2 p-4 text-sm text-danger">
+              {resolveError}
+            </div>
+          )}
+          {error && !resolveError && (
+            <div className="bg-base-surface border border-danger/30 rounded-xl2 p-4 text-sm text-danger">
+              {error}
+            </div>
+          )}
+
           {/* quick-glance stats row */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <StatCard Icon={Users} label="Members" value={teammates.length} />
-            <StatCard Icon={Activity} label="Active now" value={onlineCount} tone="text-structure" />
-            <StatCard Icon={Clock} label="Pending invites" value={pending.length} tone="text-amber" />
+            <StatCard Icon={ShieldCheck} label="Admins" value={adminCount} tone="text-structure" />
             <StatCard Icon={Activity} label="Uptime" value="99.8%" tone="text-structure" />
           </div>
 
-          {/* Team Members — replaced the old Active Projects table */}
+          {/* Team Members — real collaborators for the active Deb */}
           <div className="bg-base-surface border border-base-border rounded-xl2 p-5">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-medium text-sm">{t.team.members}</h3>
-              <button onClick={() => setInviteOpen(true)} className="text-ink-dim hover:text-signal-bright transition" title="Add collaborator">
+              <button
+                onClick={() => setInviteOpen(true)}
+                disabled={!activeDebId}
+                className="text-ink-dim hover:text-signal-bright transition disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Add collaborator"
+              >
                 <UserPlus size={15} />
               </button>
             </div>
+
+            {isLoading && teammates.length === 0 && (
+              <p className="text-sm text-ink-dim">Loading collaborators…</p>
+            )}
+            {!isLoading && teammates.length === 0 && !resolveError && (
+              <p className="text-sm text-ink-dim">No collaborators yet — invite someone to get started.</p>
+            )}
+
             <div className="grid sm:grid-cols-2 gap-3">
               {teammates.map((m) => (
-                <div key={m.name} className="flex items-center gap-3 bg-base-surface2 border border-base-border rounded-xl p-3.5 hover:border-signal/40 transition">
-                  <div className="relative shrink-0">
-                    <div className="w-10 h-10 rounded-full bg-nexdb-metal flex items-center justify-center text-[#050709] text-xs font-semibold">
-                      {initials(m.name)}
-                    </div>
-                    <span className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-base-surface2 flex items-center justify-center ${
-                      m.online ? "bg-structure" : "bg-ink-dim"
-                    }`}>
-                      {m.online ? <Wifi size={7} className="text-[#050709]" /> : <WifiOff size={7} className="text-white" />}
-                    </span>
+                <div key={m.user_id} className="flex items-center gap-3 bg-base-surface2 border border-base-border rounded-xl p-3.5 hover:border-signal/40 transition">
+                  <div className="w-10 h-10 rounded-full bg-nexdb-metal flex items-center justify-center text-[#050709] text-xs font-semibold shrink-0">
+                    {initials(m.full_name || m.username)}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium truncate">{m.name}</p>
-                    <p className="text-[11px] text-ink-dim truncate">{m.status}</p>
+                    <p className="text-sm font-medium truncate">{m.full_name || m.username}</p>
+                    <p className="text-[11px] text-ink-dim truncate">
+                      @{m.username} · joined {formatInvitedAt(m.invited_at)}
+                    </p>
                   </div>
-                  <span className="text-[10px] font-mono text-ink-mid border border-base-border rounded-full px-2 py-0.5 shrink-0">{m.role}</span>
+                  <span className="text-[10px] font-mono text-ink-mid border border-base-border rounded-full px-2 py-0.5 shrink-0 capitalize">
+                    {m.role}
+                  </span>
                 </div>
               ))}
             </div>
-            {pending.length > 0 && (
-              <p className="text-[11px] text-ink-dim mt-3">
-                {pending.length} pending invite{pending.length > 1 ? "s" : ""} — visible in the invite dialog.
-              </p>
-            )}
           </div>
 
           {/* Team Activity + Schema Changes side by side */}
@@ -145,22 +209,26 @@ export default function TeamSpace() {
             <div className="bg-base-surface border border-base-border rounded-xl2 p-5 flex flex-col">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-medium text-sm">{t.team.teamActivity}</h3>
-                <button onClick={() => setInviteOpen(true)} className="text-ink-dim hover:text-signal-bright transition" title="Add collaborator">
+                <button
+                  onClick={() => setInviteOpen(true)}
+                  disabled={!activeDebId}
+                  className="text-ink-dim hover:text-signal-bright transition disabled:opacity-50 disabled:cursor-not-allowed"
+                  title="Add collaborator"
+                >
                   <UserPlus size={15} />
                 </button>
               </div>
               <div className="space-y-2.5 flex-1">
                 {teammates.map((m) => (
-                  <div key={m.name} className="flex items-center gap-3 bg-base-surface2 rounded-lg px-3 py-2">
-                    <div className="relative shrink-0">
-                      <div className="w-7 h-7 rounded-full bg-nexdb-metal" />
-                      <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-base-surface2 ${m.online ? "bg-structure" : "bg-ink-dim"}`} />
-                    </div>
+                  <div key={m.user_id} className="flex items-center gap-3 bg-base-surface2 rounded-lg px-3 py-2">
+                    <div className="w-7 h-7 rounded-full bg-nexdb-metal shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm truncate">{m.name}</p>
-                      <p className="text-[11px] text-ink-dim truncate">{m.status}</p>
+                      <p className="text-sm truncate">{m.full_name || m.username}</p>
+                      <p className="text-[11px] text-ink-dim truncate">joined {formatInvitedAt(m.invited_at)}</p>
                     </div>
-                    <span className="text-[10px] font-mono text-ink-dim border border-base-border rounded-full px-2 py-0.5 shrink-0">{m.role}</span>
+                    <span className="text-[10px] font-mono text-ink-dim border border-base-border rounded-full px-2 py-0.5 shrink-0 capitalize">
+                      {m.role}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -190,7 +258,7 @@ export default function TeamSpace() {
               </div>
               <div className="flex -space-x-2">
                 {teammates.slice(0, 4).map((m) => (
-                  <div key={m.name} title={m.name} className="w-6 h-6 rounded-full bg-nexdb-metal border-2 border-base-surface" />
+                  <div key={m.user_id} title={m.full_name || m.username} className="w-6 h-6 rounded-full bg-nexdb-metal border-2 border-base-surface" />
                 ))}
               </div>
             </div>
@@ -231,4 +299,3 @@ export default function TeamSpace() {
     </>
   );
 }
-

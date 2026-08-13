@@ -2,18 +2,39 @@ import { useState } from "react";
 import { X, UserPlus, Mail } from "lucide-react";
 import { useCollaborators } from "../context/CollaboratorsContext";
 
-
 export default function InviteModal({ open, onClose }) {
-  const { teammates, pending, inviteCollaborator, revokeInvite, removeTeammate } = useCollaborators();
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState("Editor");
+  const { teammates, inviteCollaborator, removeTeammate, isLoading, error } = useCollaborators();
+  // The API accepts either an email or a username in the same field (CollaboratorInvite.identifier).
+  const [identifier, setIdentifier] = useState("");
+  const [role, setRole] = useState("editor");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [removingId, setRemovingId] = useState(null);
 
   if (!open) return null;
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    inviteCollaborator(email, role);
-    setEmail("");
+    if (!identifier.trim()) return;
+    setIsSubmitting(true);
+    try {
+      await inviteCollaborator(identifier, role);
+      setIdentifier("");
+    } catch {
+      // failure is already captured in `error` from the context and rendered below
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleRemove = async (userId) => {
+    setRemovingId(userId);
+    try {
+      await removeTeammate(userId);
+    } catch {
+      // failure is already captured in `error` from the context and rendered below
+    } finally {
+      setRemovingId(null);
+    }
   };
 
   return (
@@ -33,11 +54,11 @@ export default function InviteModal({ open, onClose }) {
           <div className="flex-1 flex items-center gap-2 bg-base-surface2 border border-base-border rounded-lg px-3 py-2">
             <Mail size={14} className="text-ink-dim shrink-0" />
             <input
-              type="email"
+              type="text"
               required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="teammate@company.com"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder="Email or username"
               className="bg-transparent outline-none text-sm w-full placeholder:text-ink-dim"
             />
           </div>
@@ -46,50 +67,47 @@ export default function InviteModal({ open, onClose }) {
             onChange={(e) => setRole(e.target.value)}
             className="bg-base-surface2 border border-base-border rounded-lg px-3 py-2 text-sm outline-none focus:border-signal"
           >
-            <option>Admin</option>
-            <option>Editor</option>
-            <option>Viewer</option>
+            <option value="admin">Admin</option>
+            <option value="editor">Editor</option>
+            <option value="viewer">Viewer</option>
           </select>
           <button
             type="submit"
-            className="flex items-center justify-center gap-1.5 text-sm font-medium bg-nexdb-gradient text-[#050709] rounded-lg px-4 py-2 hover:brightness-110 transition shrink-0"
+            disabled={isSubmitting}
+            className="flex items-center justify-center gap-1.5 text-sm font-medium bg-nexdb-gradient text-[#050709] rounded-lg px-4 py-2 hover:brightness-110 transition shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            <UserPlus size={14} /> Invite
+            <UserPlus size={14} /> {isSubmitting ? "Inviting…" : "Invite"}
           </button>
         </form>
 
-        {pending.length > 0 && (
-          <div className="mt-4 space-y-2">
-            <p className="text-[11px] uppercase tracking-widest text-ink-dim">Pending invites</p>
-            {pending.map((p) => (
-              <div key={p.email} className="flex items-center justify-between text-sm bg-base-surface2 border border-base-border rounded-lg px-3 py-2">
-                <span className="font-mono text-ink-mid truncate">{p.email}</span>
-                <div className="flex items-center gap-3 shrink-0">
-                  <span className="text-[10px] font-mono text-amber border border-amber/40 bg-amber/10 rounded-full px-2 py-0.5">
-                    {p.role} · pending
-                  </span>
-                  <button onClick={() => revokeInvite(p.email)} className="text-ink-dim hover:text-danger">
-                    <X size={14} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        {error && <p className="text-xs text-danger mt-2">{error}</p>}
 
         <div className="mt-5 space-y-2">
-          <p className="text-[11px] uppercase tracking-widest text-ink-dim">Current members · {teammates.length}</p>
+          <p className="text-[11px] uppercase tracking-widest text-ink-dim">
+            Current members · {teammates.length}
+          </p>
+          {isLoading && teammates.length === 0 && (
+            <p className="text-xs text-ink-dim">Loading collaborators…</p>
+          )}
+          {!isLoading && teammates.length === 0 && (
+            <p className="text-xs text-ink-dim">No collaborators yet — invite someone above.</p>
+          )}
           {teammates.map((m) => (
-            <div key={m.name} className="flex items-center gap-3 group">
-              <div className="w-7 h-7 rounded-full bg-nexdb-metal shrink-0" />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm truncate">{m.name}</p>
-                <p className="text-[11px] text-ink-dim truncate">{m.email}</p>
+            <div key={m.user_id} className="flex items-center gap-3 group">
+              <div className="w-7 h-7 rounded-full bg-nexdb-metal shrink-0 flex items-center justify-center text-[10px] font-semibold text-[#050709]">
+                {(m.full_name || m.username || "?").slice(0, 1).toUpperCase()}
               </div>
-              <span className="text-[10px] font-mono text-ink-dim border border-base-border rounded-full px-2 py-0.5 shrink-0">{m.role}</span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm truncate">{m.full_name || m.username}</p>
+                <p className="text-[11px] text-ink-dim truncate">@{m.username}</p>
+              </div>
+              <span className="text-[10px] font-mono text-ink-dim border border-base-border rounded-full px-2 py-0.5 shrink-0 capitalize">
+                {m.role}
+              </span>
               <button
-                onClick={() => removeTeammate(m.name)}
-                className="text-ink-dim hover:text-danger opacity-0 group-hover:opacity-100 transition shrink-0"
+                onClick={() => handleRemove(m.user_id)}
+                disabled={removingId === m.user_id}
+                className="text-ink-dim hover:text-danger opacity-0 group-hover:opacity-100 transition shrink-0 disabled:opacity-40"
                 title="Remove collaborator"
               >
                 <X size={14} />

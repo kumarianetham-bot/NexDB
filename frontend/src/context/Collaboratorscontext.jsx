@@ -1,28 +1,92 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useState, useCallback } from "react";
+import {
+  listCollaborators,
+  inviteCollaborator as apiInviteCollaborator,
+  removeCollaborator as apiRemoveCollaborator,
+} from "../api/debs";
 
+// Real, per-Deb collaborators — backed by /debs/{id}/collaborators.
+//
+// Two things are different from the old mock version on purpose:
+// 1. There's no "pending invite" concept on the backend. Inviting someone adds them
+//    as a collaborator immediately (CollaboratorResponse), so there's no `pending`
+//    list here anymore — don't fake one.
+// 2. Collaborators are scoped to a single Deb, not global to the account. The page
+//    using this context has to tell it which Deb it's looking at via setActiveDeb().
 const CollaboratorsContext = createContext(null);
 
-const initialTeammates = [
-  { name: "Alex Rivera", email: "alex@nexdb.dev", role: "Editor", status: "Editing User_Behavior_V4", online: true },
-  { name: "Sarah Chen", email: "sarah@nexdb.dev", role: "Admin", status: "Offline · 3h ago", online: false },
-  { name: "Marcus Thorne", email: "marcus@nexdb.dev", role: "Editor", status: "Debugging Ingestion_Pipe", online: true },
-];
-
 export function CollaboratorsProvider({ children }) {
-  const [teammates, setTeammates] = useState(initialTeammates);
-  const [pending, setPending] = useState([]);
+  const [activeDebId, setActiveDebId] = useState(null);
+  const [teammates, setTeammates] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState(null);
 
-  const inviteCollaborator = (email, role) => {
-    if (!email.trim()) return;
-    setPending((p) => [...p, { email: email.trim(), role }]);
+  const refresh = useCallback(
+    async (debId = activeDebId) => {
+      if (!debId) return;
+      setIsLoading(true);
+      setError(null);
+      try {
+        const list = await listCollaborators(debId);
+        setTeammates(list);
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [activeDebId]
+  );
+
+  // Called by whichever page knows which Deb's team it's showing (route param, or a
+  // fallback like "most recently updated Deb"). Re-fetches automatically.
+  const setActiveDeb = useCallback(
+    (debId) => {
+      setActiveDebId(debId);
+      setTeammates([]);
+      if (debId) refresh(debId);
+    },
+    [refresh]
+  );
+
+  const inviteCollaborator = async (identifier, role) => {
+    if (!activeDebId) throw new Error("No active Deb selected.");
+    if (!identifier.trim()) return;
+    setError(null);
+    try {
+      await apiInviteCollaborator(activeDebId, { identifier: identifier.trim(), role });
+      await refresh();
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    }
   };
 
-  const revokeInvite = (email) => setPending((p) => p.filter((i) => i.email !== email));
-
-  const removeTeammate = (name) => setTeammates((tm) => tm.filter((m) => m.name !== name));
+  const removeTeammate = async (userId) => {
+    if (!activeDebId) return;
+    setError(null);
+    try {
+      await apiRemoveCollaborator(activeDebId, userId);
+      setTeammates((tm) => tm.filter((m) => m.user_id !== userId));
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    }
+  };
 
   return (
-    <CollaboratorsContext.Provider value={{ teammates, pending, inviteCollaborator, revokeInvite, removeTeammate }}>
+    <CollaboratorsContext.Provider
+      value={{
+        activeDebId,
+        setActiveDeb,
+        teammates,
+        isLoading,
+        error,
+        inviteCollaborator,
+        removeTeammate,
+        refresh,
+      }}
+    >
       {children}
     </CollaboratorsContext.Provider>
   );

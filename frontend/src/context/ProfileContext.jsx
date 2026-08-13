@@ -1,39 +1,58 @@
 import { createContext, useContext, useState } from "react";
+import { useAuth } from "./AuthContext";
+import { updateProfile as apiUpdateProfile, uploadAvatar as apiUploadAvatar } from "../api/users";
 
-// Shared profile state (name, email, bio, avatar) so the photo you upload in Settings shows
-// up anywhere else in the app that displays "you" (e.g. the Topbar avatar), not just there.
+// Profile is now just a view over AuthContext's `account` (the real server user), plus
+// the calls needed to change it. No more localStorage — refresh the page and this comes
+// straight from /auth/me again, so it's always what the server actually has.
 const ProfileContext = createContext(null);
 
-const STORAGE_KEY = "nexdb_profile";
-
-const defaultProfile = {
-  name: "Nova Reyes",
-  email: "nova@nexdb.dev",
-  bio: "",
-  avatar: null, // data URL once uploaded
-};
-
-function readProfile() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? { ...defaultProfile, ...JSON.parse(raw) } : defaultProfile;
-  } catch {
-    return defaultProfile;
-  }
-}
-
 export function ProfileProvider({ children }) {
-  const [profile, setProfileState] = useState(() => readProfile());
+  const { account, setAccountData } = useAuth();
+  const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [error, setError] = useState(null);
 
-  const updateProfile = (patch) => {
-    setProfileState((prev) => {
-      const next = { ...prev, ...patch };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      return next;
-    });
+  const profile = {
+    name: account?.full_name ?? "",
+    email: account?.email ?? "",
+    bio: account?.bio ?? "",
+    avatar: account?.avatar_url || null,
   };
 
-  const initials = (profile.name || "NX")
+  // Saves full_name/bio. Throws on failure so the caller can show its own error UI
+  // instead of this swallowing it silently.
+  const saveProfile = async ({ name, bio }) => {
+    setIsSaving(true);
+    setError(null);
+    try {
+      const updated = await apiUpdateProfile({ fullName: name, bio });
+      setAccountData(updated);
+      return updated;
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const uploadAvatar = async (file) => {
+    setIsUploadingAvatar(true);
+    setError(null);
+    try {
+      const { avatar_url } = await apiUploadAvatar(file);
+      setAccountData({ avatar_url });
+      return avatar_url;
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
+  const initials = (profile.name || account?.username || "NX")
     .split(" ")
     .map((w) => w[0])
     .join("")
@@ -41,7 +60,9 @@ export function ProfileProvider({ children }) {
     .toUpperCase();
 
   return (
-    <ProfileContext.Provider value={{ profile, updateProfile, initials }}>
+    <ProfileContext.Provider
+      value={{ profile, saveProfile, uploadAvatar, isSaving, isUploadingAvatar, error, initials }}
+    >
       {children}
     </ProfileContext.Provider>
   );

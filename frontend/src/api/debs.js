@@ -71,3 +71,23 @@ export function syncCanvas(id, jsonSchemaObject) {
 export function executeSql(id, sql) {
   return apiFetch(`/debs/${id}/execute`, { method: "POST", body: { sql } });
 }
+
+// POST /debs/{id}/collaborators — identifier can be an email or username per the schema
+export function inviteCollaborator(id, { identifier, role = "viewer" }) {
+  return apiFetch(`/debs/${id}/collaborators`, {
+    method: "POST",
+    body: { identifier, role },
+  });
+}
+
+export function listCollaborators(id) {
+  return apiFetch(`/debs/${id}/collaborators`);
+}
+
+export function removeCollaborator(id, userId) {
+  return apiFetch(`/debs/${id}/collaborators/${userId}`, { method: "DELETE" });
+}
+
+export function forkDeb(id) {
+  return apiFetch(`/debs/${id}/fork`, { method: "POST" });
+}

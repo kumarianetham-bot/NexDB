@@ -116,7 +116,28 @@ const getInitialTheme = () => {
 export default function Settings() {
   const { t, lang, setLang } = useLang();
   const { openMobileSidebar } = useOutletContext();
-  const { profile, updateProfile, initials } = useProfile();
+  const {
+    profile,
+    saveProfile,
+    uploadAvatar,
+    isSaving,
+    isUploadingAvatar,
+    error,
+    initials,
+  } = useProfile();
+
+  // Local drafts for Name/Bio — the API needs an explicit Save, not live-typing network
+  // calls. profile.name/bio arrive asynchronously (after /auth/me resolves), so keep
+  // these in sync whenever the real values land.
+  const [name, setName] = useState(profile.name);
+  const [bio, setBio] = useState(profile.bio);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setName(profile.name);
+    setBio(profile.bio);
+  }, [profile.name, profile.bio]);
+
   const [notif, setNotif] = useState(true);
   const [aiSuggest, setAiSuggest] = useState(true);
   const [aiAutoApply, setAiAutoApply] = useState(false);
@@ -151,13 +172,29 @@ export default function Settings() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleAvatarChange = (e) => {
+  // Real multipart upload to /users/me/avatar instead of a local FileReader/localStorage
+  // round trip. uploadAvatar() updates the shared account state on success.
+  const handleAvatarChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith("image/")) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => updateProfile({ avatar: String(ev.target.result) });
-    reader.readAsDataURL(file);
+    try {
+      await uploadAvatar(file);
+    } catch {
+      // failure is already captured in `error` from useProfile and rendered below
+    } finally {
+      e.target.value = ""; // allow re-selecting the same file
+    }
+  };
+
+  const handleSave = async () => {
+    try {
+      await saveProfile({ name, bio });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch {
+      // failure is already captured in `error` from useProfile and rendered below
+    }
   };
 
   return (
@@ -185,7 +222,8 @@ export default function Settings() {
                   <button
                     type="button"
                     onClick={() => avatarInputRef.current?.click()}
-                    className="w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-nexdb-metal flex items-center justify-center text-[#050709] font-semibold text-3xl relative border-2 border-transparent hover:border-signal/50 transition"
+                    disabled={isUploadingAvatar}
+                    className="w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden bg-nexdb-metal flex items-center justify-center text-[#050709] font-semibold text-3xl relative border-2 border-transparent hover:border-signal/50 transition disabled:cursor-wait"
                     title="Change profile photo"
                   >
                     {profile.avatar ? (
@@ -194,28 +232,34 @@ export default function Settings() {
                       initials
                     )}
                     <span className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center">
-                      <Camera size={22} className="text-white" />
+                      {isUploadingAvatar ? (
+                        <span className="text-white text-[10px]">Uploading…</span>
+                      ) : (
+                        <Camera size={22} className="text-white" />
+                      )}
                     </span>
                   </button>
                 </div>
                 <button
                   type="button"
                   onClick={() => avatarInputRef.current?.click()}
-                  className="text-[11px] text-signal-bright hover:underline"
+                  disabled={isUploadingAvatar}
+                  className="text-[11px] text-signal-bright hover:underline disabled:opacity-60"
                 >
-                  {profile.avatar ? "Change photo" : "Add photo"}
+                  {isUploadingAvatar ? "Uploading…" : profile.avatar ? "Change photo" : "Add photo"}
                 </button>
 
                 <div className="w-full mt-1">
                   <label className="text-[11px] text-ink-dim uppercase tracking-wide">About you</label>
                   <textarea
-                    value={profile.bio}
-                    onChange={(e) => updateProfile({ bio: e.target.value })}
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
                     rows={4}
+                    maxLength={240}
                     placeholder="What do you work on? Your specialties, timezone…"
                     className="mt-1 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2 text-xs outline-none focus:border-signal resize-none placeholder:text-ink-dim/60"
                   />
-                  <p className="text-[10px] text-ink-dim mt-1">{(profile.bio || "").length}/240</p>
+                  <p className="text-[10px] text-ink-dim mt-1">{(bio || "").length}/240</p>
                 </div>
               </div>
 
@@ -224,8 +268,8 @@ export default function Settings() {
                 <div>
                   <label className="text-[11px] text-ink-dim uppercase tracking-wide">Name</label>
                   <input
-                    value={profile.name}
-                    onChange={(e) => updateProfile({ name: e.target.value })}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
                     className="mt-1 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2 text-sm outline-none focus:border-signal"
                   />
                 </div>
@@ -233,8 +277,9 @@ export default function Settings() {
                   <label className="text-[11px] text-ink-dim uppercase tracking-wide">Email</label>
                   <input
                     value={profile.email}
-                    onChange={(e) => updateProfile({ email: e.target.value })}
-                    className="mt-1 w-full bg-base-surface2 border border-base-border rounded-lg px-3 py-2 text-sm outline-none focus:border-signal"
+                    disabled
+                    title="Email can't be changed here yet"
+                    className="mt-1 w-full bg-base-surface2/50 border border-base-border rounded-lg px-3 py-2 text-sm text-ink-dim outline-none cursor-not-allowed"
                   />
                 </div>
               </div>
@@ -355,8 +400,14 @@ export default function Settings() {
             <button className="text-sm border border-danger/40 text-danger rounded-lg px-3 py-2 hover:bg-danger/10 transition">Delete workspace</button>
           </div>
 
-          <button className="w-full sm:w-auto bg-nexdb-gradient text-[#050709] font-medium rounded-lg px-5 py-2.5 shadow-glow-signal hover:brightness-110 transition">
-            {t.settings.save}
+          {error && <p className="text-xs text-danger">{error}</p>}
+
+          <button
+            onClick={handleSave}
+            disabled={isSaving}
+            className="w-full sm:w-auto bg-nexdb-gradient text-[#050709] font-medium rounded-lg px-5 py-2.5 shadow-glow-signal hover:brightness-110 transition disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {isSaving ? "Saving…" : saved ? "Saved ✓" : t.settings.save}
           </button>
         </main>
     </>
