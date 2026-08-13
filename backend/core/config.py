@@ -75,3 +75,5 @@ settings = Settings()
 def get_settings() -> Settings:
     """Function-style accessor — Squad B's modules (shared/ai/client.py) import this."""
     return settings
+
+    FRONTEND_URL: str = Field(default="")

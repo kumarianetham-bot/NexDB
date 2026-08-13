@@ -83,18 +83,13 @@ app = FastAPI(
 app.state.limiter = limiter
 
 
-# Define absolute valid explicit origin domains to support credential state handshakes
 allowed_origins = [
-    "http://localhost:5173",  # Vite Dev server pattern used by the React frontend
+    "http://localhost:5173",
     "http://127.0.0.1:5173",
 ]
 
-if settings.ENV == "production":
-    # Restrict completely to valid production infrastructure boundaries on live nodes
-    allowed_origins = [
-        "https://nexdb.com",
-        "https://nexdb.com"
-    ]
+if settings.FRONTEND_URL:
+    allowed_origins.append(settings.FRONTEND_URL)
 
 app.add_middleware(
     CORSMiddleware,
