@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # --- Cloudinary ---
     CLOUDINARY_URL: str = Field(default="")
 
+    # --- Frontend (used for CORS allowed origins) ---
+    FRONTEND_URL: str = Field(default="")
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -75,5 +78,3 @@ settings = Settings()
 def get_settings() -> Settings:
     """Function-style accessor — Squad B's modules (shared/ai/client.py) import this."""
     return settings
-
-    FRONTEND_URL: str = Field(default="")
