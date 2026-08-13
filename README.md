@@ -77,3 +77,4 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 
 API docs at http://localhost:8000/docs, health check at /health.
 
+the frontend link is live on ="https://nex-db-2loa.vercel.app"
