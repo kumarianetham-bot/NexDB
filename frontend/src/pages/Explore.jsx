@@ -1,19 +1,22 @@
 import { useState, useEffect, useMemo } from "react";
-import { useOutletContext } from "react-router-dom";
-import { Search, ChevronDown, UploadCloud, Lock, Globe2, Activity } from "lucide-react";
+import { useNavigate, useOutletContext } from "react-router-dom";
+import { Search, ChevronDown, UploadCloud, Lock, Globe2, Activity, GitFork } from "lucide-react";
 import Topbar from "../components/Topbar";
 import { useLang } from "../i18n/LanguageContext";
-import { getPublicDebs } from "../api/debs";
+import { getPublicDebs, forkDeb } from "../api/debs";
 import { ApiError } from "../api/client";
 
 export default function Explore() {
   const { t } = useLang();
   const { openMobileSidebar } = useOutletContext();
+  const navigate = useNavigate();
 
   const [debs, setDebs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [forkingId, setForkingId] = useState(null);
+  const [forkError, setForkError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -30,8 +33,6 @@ export default function Explore() {
     return () => { cancelled = true; };
   }, []);
 
-  // The API doesn't offer a search param on /debs/explorer — filtering client-side over
-  // what's already been fetched.
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return debs;
@@ -39,6 +40,19 @@ export default function Explore() {
       (d) => d.title?.toLowerCase().includes(q) || d.description?.toLowerCase().includes(q)
     );
   }, [debs, query]);
+
+  const handleFork = async (debId) => {
+    setForkError("");
+    setForkingId(debId);
+    try {
+      const forked = await forkDeb(debId);
+      // Land straight in the new copy, owned by the current user.
+      navigate(`/workspace/${forked.debid}`);
+    } catch (err) {
+      setForkError(err instanceof ApiError ? err.message : "Couldn't fork this Deb.");
+      setForkingId(null);
+    }
+  };
 
   return (
     <>
@@ -68,6 +82,9 @@ export default function Explore() {
         {error && (
           <p className="text-sm text-danger bg-danger/10 border border-danger/30 rounded-lg px-3 py-2 mt-5 max-w-2xl">{error}</p>
         )}
+        {forkError && (
+          <p className="text-sm text-danger bg-danger/10 border border-danger/30 rounded-lg px-3 py-2 mt-5 max-w-2xl">{forkError}</p>
+        )}
 
         {loading ? (
           <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5 mt-6">
@@ -90,11 +107,16 @@ export default function Explore() {
                 <h3 className="font-display font-semibold mt-3 truncate">{d.title}</h3>
                 <p className="text-xs text-ink-dim mt-1.5 leading-relaxed flex-1 line-clamp-3">{d.description || "No description"}</p>
                 <button
-                  disabled
-                  title="Forking isn't available yet"
-                  className="mt-4 text-xs font-medium border border-base-border text-ink-dim rounded-lg py-2 cursor-not-allowed"
+                  onClick={() => handleFork(d.debid)}
+                  disabled={forkingId === d.debid}
+                  className="mt-4 flex items-center justify-center gap-1.5 text-xs font-medium border border-signal/30 text-signal-bright rounded-lg py-2 hover:bg-signal/10 transition disabled:opacity-60"
                 >
-                  Fork this Deb (coming soon)
+                  {forkingId === d.debid ? (
+                    <span className="w-3.5 h-3.5 rounded-full border-2 border-signal-bright/30 border-t-signal-bright animate-spin" />
+                  ) : (
+                    <GitFork size={13} />
+                  )}
+                  {forkingId === d.debid ? "Forking…" : "Fork this Deb"}
                 </button>
               </div>
             ))}

@@ -1,25 +1,17 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useLocation, useOutletContext, useParams } from "react-router-dom";
 import { Send, Activity, Paperclip, AtSign, Smile, UserPlus, Users, ShieldCheck, X } from "lucide-react";
 import Topbar from "../components/Topbar";
 import InviteModal from "../components/InviteModal";
 import { useCollaborators } from "../context/CollaboratorsContext";
+import { useAuth } from "../context/AuthContext";
 import { useLang } from "../i18n/LanguageContext";
 import { getMyDebs } from "../api/debs";
+import { getDebMessages, postDebMessage } from "../api/collaboration";
 
 const schemaChanges = [
   { time: "12:45 PM", who: "Alex Rivera", body: <>Updated <span className="font-mono text-signal-bright">user_events</span> to include <span className="font-mono text-structure">geo_location</span> shard key.</> },
   { time: "11:20 AM", who: "Marcus Thorne", body: <>Added composite index on <span className="font-mono text-signal-bright">orders(user_id, created_at)</span>.</> },
-];
-
-// TODO: chat is still local/mock state. The real endpoint
-// (/collaboration/debs/{deb_id}/messages) already exists and can replace this the
-// same way collaborators were wired up — just not part of this pass.
-const chatSeed = [
-  { who: "Sarah Chen", time: "10:04", text: "Anyone looked at the spikes on the staging db lately?", me: false },
-  { who: "You", time: "10:06", text: "I'm seeing it too. Running a trace now on the query analyzer.", me: true },
-  { who: "Marcus", time: "10:07", text: "Might be the new batch worker. I'll pause it.", me: false },
-  { who: "Alex Rivera", time: "10:09", text: "Pausing Log_Ingestion_Pipe now — will report back once it's off.", me: false },
 ];
 
 function StatCard({ Icon, label, value, tone = "text-ink-hi" }) {
@@ -36,7 +28,6 @@ function StatCard({ Icon, label, value, tone = "text-ink-hi" }) {
   );
 }
 
-// Avatar initials from a member's display name (e.g. "Alex Rivera" -> "AR")
 const initials = (name) =>
   (name || "?")
     .split(" ")
@@ -53,24 +44,36 @@ const formatInvitedAt = (iso) => {
   }
 };
 
+const formatMsgTime = (iso) => {
+  try {
+    return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+};
+
 export default function TeamSpace() {
   const { t } = useLang();
   const { openMobileSidebar } = useOutletContext();
   const location = useLocation();
-  // Present when this page is mounted at a route like /debs/:id/team. If it isn't
-  // (e.g. mounted at a bare /team), we fall back to the most recently updated Deb below.
+  const { account } = useAuth();
+
   const { id: debIdParam } = useParams();
 
   const { teammates, activeDebId, setActiveDeb, isLoading, error } = useCollaborators();
 
-  const [chat, setChat] = useState(chatSeed);
+  // Real chat, scoped to activeDebId — replaces the old hardcoded chatSeed.
+  const [chat, setChat] = useState([]);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatError, setChatError] = useState("");
   const [msg, setMsg] = useState("");
+  const [sending, setSending] = useState(false);
+  const chatEndRef = useRef(null);
+
   const [inviteOpen, setInviteOpen] = useState(false);
   const [invitedFrom, setInvitedFrom] = useState(null);
   const [resolveError, setResolveError] = useState(null);
 
-  // Resolve which Deb's team we're showing: route param first, otherwise the
-  // account's most recently updated Deb.
   useEffect(() => {
     let cancelled = false;
 
@@ -99,10 +102,8 @@ export default function TeamSpace() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debIdParam]);
 
-  // Coming here from the Workspace's "Invite" button — open the invite panel automatically.
   useEffect(() => {
     if (location.state?.openInvite) {
       setInviteOpen(true);
@@ -111,12 +112,59 @@ export default function TeamSpace() {
     }
   }, [location.state]);
 
+  // Load real messages whenever the active Deb changes.
+  useEffect(() => {
+    if (!activeDebId) {
+      setChat([]);
+      return;
+    }
+    let cancelled = false;
+    setChatLoading(true);
+    setChatError("");
+    (async () => {
+      try {
+        const data = await getDebMessages(activeDebId);
+        if (!cancelled) setChat(data);
+      } catch (err) {
+        if (!cancelled) setChatError(err.message || "Couldn't load messages.");
+      } finally {
+        if (!cancelled) setChatLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [activeDebId]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chat]);
+
+  // Resolves a message's user_id to a real display name: "You" for the current user,
+  // otherwise looked up in the active Deb's real collaborator list. Falls back to a
+  // generic label if the sender isn't in that list (e.g. the Deb's owner, who may not
+  // appear in /collaborators themselves — a real gap worth flagging to the backend team
+  // if it turns out owners never show up as a "member" of their own Deb).
+  const displayName = (userId) => {
+    if (account && String(account.userid) === String(userId)) return "You";
+    const match = teammates.find((m) => String(m.user_id) === String(userId));
+    return match ? (match.full_name || match.username) : `User #${userId}`;
+  };
+
   const adminCount = teammates.filter((m) => m.role === "admin").length;
 
-  const send = () => {
-    if (!msg.trim()) return;
-    setChat((c) => [...c, { who: "You", time: "now", text: msg, me: true }]);
+  const send = async () => {
+    const text = msg.trim();
+    if (!text || !activeDebId || sending || !account) return;
+    setSending(true);
     setMsg("");
+    try {
+      const saved = await postDebMessage(activeDebId, String(account.userid), text);
+      setChat((c) => [...c, saved]);
+    } catch (err) {
+      setChatError(err.message || "Couldn't send that message.");
+      setMsg(text); // give it back so nothing typed is lost
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -248,7 +296,7 @@ export default function TeamSpace() {
           </div>
         </div>
 
-        {/* right column: Cluster Chat gets the whole side, full height */}
+        {/* right column: Cluster Chat gets the whole side, full height — now real */}
         <div className="col-span-12 xl:col-span-4 flex flex-col min-h-[420px] xl:min-h-0">
           <div className="flex-1 bg-base-surface border border-base-border rounded-xl2 flex flex-col min-h-0">
             <div className="px-4 py-3 border-b border-base-border flex items-center justify-between shrink-0">
@@ -263,14 +311,28 @@ export default function TeamSpace() {
               </div>
             </div>
             <div className="flex-1 overflow-y-auto scroll-thin p-4 space-y-3">
-              {chat.map((c, i) => (
-                <div key={i} className={c.me ? "text-right" : ""}>
-                  <p className="text-[11px] text-ink-dim mb-1">{c.who} · {c.time}</p>
-                  <div className={`inline-block max-w-[85%] text-sm rounded-lg px-3 py-2 ${c.me ? "bg-nexdb-gradient text-[#050709]" : "bg-base-surface2 text-ink-hi"}`}>
-                    {c.text}
+              {chatLoading && <p className="text-xs text-ink-dim">Loading messages…</p>}
+              {chatError && (
+                <p className="text-xs text-danger bg-danger/10 border border-danger/30 rounded-lg px-3 py-2">{chatError}</p>
+              )}
+              {!chatLoading && !activeDebId && (
+                <p className="text-xs text-ink-dim">Select or create a Deb to start a conversation.</p>
+              )}
+              {!chatLoading && activeDebId && chat.length === 0 && !chatError && (
+                <p className="text-xs text-ink-dim">No messages yet — say something below.</p>
+              )}
+              {chat.map((c) => {
+                const mine = account && String(account.userid) === String(c.user_id);
+                return (
+                  <div key={c.id} className={mine ? "text-right" : ""}>
+                    <p className="text-[11px] text-ink-dim mb-1">{displayName(c.user_id)} · {formatMsgTime(c.created_at)}</p>
+                    <div className={`inline-block max-w-[85%] text-sm rounded-lg px-3 py-2 ${mine ? "bg-nexdb-gradient text-[#050709]" : "bg-base-surface2 text-ink-hi"}`}>
+                      {c.content}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
+              <div ref={chatEndRef} />
             </div>
             <div className="flex items-center gap-2 p-3 border-t border-base-border shrink-0">
               <Paperclip size={15} className="text-ink-dim hidden sm:block" />
@@ -280,10 +342,13 @@ export default function TeamSpace() {
                 value={msg}
                 onChange={(e) => setMsg(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && send()}
-                placeholder="Type a message…"
-                className="flex-1 bg-base-surface2 border border-base-border rounded-md px-3 py-2 text-sm outline-none focus:border-signal transition"
+                placeholder={activeDebId ? "Type a message…" : "Select a Deb first…"}
+                disabled={!activeDebId || sending}
+                className="flex-1 bg-base-surface2 border border-base-border rounded-md px-3 py-2 text-sm outline-none focus:border-signal transition disabled:opacity-60"
               />
-              <button onClick={send} className="text-signal-bright"><Send size={16} /></button>
+              <button onClick={send} disabled={!activeDebId || sending} className="text-signal-bright disabled:opacity-50">
+                <Send size={16} />
+              </button>
             </div>
           </div>
         </div>
