@@ -1,20 +1,13 @@
 """
 SQLAlchemy persistence model for ai_review.
-
-TODO (Squad B): once core/database.py (Squad A) exposes the shared
-`Base` declarative class, import it here instead of the local placeholder
-below. Keeping a local Base for now so this module runs standalone.
 """
 import uuid
 from datetime import datetime
 
 from sqlalchemy import String, DateTime, JSON, Integer
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column
 
-
-class Base(DeclarativeBase):
-    """Placeholder — replace with shared Base from core/database.py once merged."""
-    pass
+from core.database import Base
 
 
 class AnalysisResultModel(Base):

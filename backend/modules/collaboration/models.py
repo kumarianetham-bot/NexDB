@@ -5,7 +5,7 @@ from datetime import datetime
 from sqlalchemy import Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from modules.ai_review.models import Base  # reuse shared Base until core/database.py lands
+from core.database import Base
 
 
 class ChatMessageModel(Base):
